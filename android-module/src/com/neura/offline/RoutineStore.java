@@ -48,12 +48,12 @@ public final class RoutineStore {
                     if(i==12)detail="Rice (cooked 150 g) + "+(d==6?"Protein (2) if needed, else ":"")+dal[d]+" dal (100 g) + "+veg[d]+" sabzi (100 g) + cucumber salad (100 g)";
                     if(i==17)detail=d>=5?"Sprouts (50 g) / roasted chana (30 g)":"Roasted chana (30 g) OR sprouts (50 g)";
                     if(i==21)detail="2 chapati (atta 60 g) + "+(d==1?"Protein (2) if needed, else ":"")+dal[d]+" dal (50 g) + "+veg[d]+" sabzi (100 g) + milk OR buttermilk (200 ml — his choice)";
-                    put(t,"id","arogya-seed-"+i+(rotates?"-"+d:""));put(t,"title",r[2]);put(t,"time",r[0]);put(t,"category",r[1]);put(t,"detail",detail);put(t,"days",rotates?1<<d:i==6?31:i==19?96:127);put(t,"remind",true);put(t,"repeat","Water".equals(r[1])?2:4);old.put(t);
+                    put(t,"id","arogya-seed-"+i+(rotates?"-"+d:""));put(t,"title",r[2]);put(t,"time",r[0]);put(t,"category",r[1]);put(t,"detail",detail);put(t,"days",rotates?1<<d:i==6?31:i==19?96:127);put(t,"remind",i!=6);put(t,"repeat","Water".equals(r[1])?2:4);old.put(t);
                 }
             }
             write(c,"templates",old);
         }
-        prefs(c).edit().putBoolean("arogya_seed_v03",true).commit();
+        SharedPreferences.Editor edit=prefs(c).edit().putBoolean("arogya_seed_v03",true);if(!prefs(c).contains("reminders_enabled"))edit.putBoolean("reminders_enabled",true).putLong("reminders_since",System.currentTimeMillis());edit.commit();
     }
     public static synchronized ArrayList<JSONObject> today(Context c){return forDate(c,date());}
     public static synchronized ArrayList<JSONObject> forDate(Context c,String day){
