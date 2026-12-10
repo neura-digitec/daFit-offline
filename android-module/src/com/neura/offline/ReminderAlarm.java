@@ -32,6 +32,7 @@ public final class ReminderAlarm extends BroadcastReceiver {
     }
     public static void schedule(Context c){
         if(!RoutineStore.prefs(c).getBoolean("reminders_enabled",false))return;
+        if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
         long now=System.currentTimeMillis(),since=RoutineStore.prefs(c).getLong("reminders_since",now);
         Calendar tomorrow=Calendar.getInstance();tomorrow.add(Calendar.DAY_OF_YEAR,1);tomorrow.set(Calendar.HOUR_OF_DAY,0);tomorrow.set(Calendar.MINUTE,1);tomorrow.set(Calendar.SECOND,0);tomorrow.set(Calendar.MILLISECOND,0);
         arm(c,tomorrow.getTimeInMillis(),intent(c,DAILY,"day",PendingIntent.FLAG_UPDATE_CURRENT));
@@ -59,13 +60,14 @@ public final class ReminderAlarm extends BroadcastReceiver {
     }
     @Override public void onReceive(Context c,Intent i){
         String action=i.getAction(),id=i.getStringExtra("id");
-        if(Intent.ACTION_BOOT_COMPLETED.equals(action)||Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)||Intent.ACTION_TIME_CHANGED.equals(action)||Intent.ACTION_TIMEZONE_CHANGED.equals(action)){
+        if(Intent.ACTION_BOOT_COMPLETED.equals(action)||Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)||Intent.ACTION_TIME_CHANGED.equals(action)||Intent.ACTION_TIMEZONE_CHANGED.equals(action)||"android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED".equals(action)){
             SharedPreferences p=RoutineStore.prefs(c);SharedPreferences.Editor e=p.edit();for(String k:p.getAll().keySet())if(k.startsWith("alarm:"))e.remove(k);e.commit();schedule(c);return;
         }
         if(DAILY.equals(action)){schedule(c);return;}
         if(id==null)return;
         if(DONE.equals(action)||NOT_DONE.equals(action)){RoutineStore.mark(c,id,DONE.equals(action)?"DONE":"NOT_DONE");return;}
         if(!FIRE.equals(action)||!RoutineStore.prefs(c).getBoolean("reminders_enabled",false))return;
+        if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){cancel(c,id);return;}
         for(JSONObject o:RoutineStore.today(c))if(id.equals(o.optString("id"))&&o.optBoolean("remind",true)&&"PENDING".equals(o.optString("status","PENDING"))){
             show(c,o);long next=System.currentTimeMillis()+repeat(o)*60000L;
             RoutineStore.prefs(c).edit().putLong("alarm:"+id,next).commit();
