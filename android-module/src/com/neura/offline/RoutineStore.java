@@ -88,29 +88,51 @@ public final class RoutineStore {
         JSONObject o=copy(t);String detail=t.optString("detail");if("Tablet".equals(t.optString("category"))){String dose=t.optString("dose"),timing=t.optString("timing");detail=(dose.isEmpty()?"":dose+" · ")+(timing.isEmpty()?"":timing+" · ")+detail;}else if("Water".equals(t.optString("category"))&&!t.optString("quantity").isEmpty()){detail=t.optString("quantity")+" ml"+(detail.isEmpty()?"":" · "+detail);}
         put(o,"detail",detail);put(o,"template",t.optString("id"));put(o,"id",UUID.randomUUID().toString());put(o,"day",day);put(o,"status","PENDING");return o;
     }
+    // A plan edit changes today's unfinished occurrence, even after the original due time.
+    // Historical days and explicitly acknowledged occurrences are immutable under plan edits.
+    private static boolean sameSchedule(JSONObject a,JSONObject b){
+        for(String k:new String[]{"title","time","category","detail","dose","timing","quantity","one_date"})
+            if(!a.optString(k).equals(b.optString(k)))return false;
+        return a.optBoolean("remind",true)==b.optBoolean("remind",true)
+            &&ReminderAlarm.repeat(a)==ReminderAlarm.repeat(b)
+            &&ReminderAlarm.advance(a)==ReminderAlarm.advance(b);
+    }
     public static synchronized ArrayList<JSONObject> forDate(Context c,String day){
-        seed(c);String key="day:"+day;JSONArray old=read(c,key),ts=read(c,"templates");
-        HashMap<String,JSONObject> by=new HashMap<>();
-        for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o!=null)by.put(o.optString("template"),o);}
-        boolean changed=false;
-        if(day.equals(date()))for(JSONObject t:planned(c,day)){
-            if(by.containsKey(t.optString("id")))continue;
-            JSONObject o=occurrence(t,day);old.put(o);changed=true;
+        seed(c);String key="day:"+day;JSONArray old=read(c,key);
+        if(day.equals(date())){
+            LinkedHashMap<String,JSONObject> desired=new LinkedHashMap<>();
+            for(JSONObject t:planned(c,day))desired.put(t.optString("id"),t);
+            HashSet<String> seen=new HashSet<>();
+            JSONArray reconciled=new JSONArray();ArrayList<String> cancel=new ArrayList<>();boolean changed=false;
+            // Explicit completion takes precedence over any duplicate pending occurrence.
+            for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o!=null&&!o.optBoolean("cancelled")&&!"PENDING".equals(o.optString("status","PENDING")))seen.add(o.optString("template"));}
+            for(int i=0;i<old.length();i++){
+                JSONObject o=old.optJSONObject(i);if(o==null){changed=true;continue;}
+                if(!"PENDING".equals(o.optString("status","PENDING"))||o.optBoolean("cancelled")){reconciled.put(o);continue;}
+                String template=o.optString("template");JSONObject t=desired.get(template);
+                if(t==null||seen.contains(template)){cancel.add(o.optString("id"));changed=true;continue;}
+                seen.add(template);JSONObject fresh=occurrence(t,day);
+                if(sameSchedule(o,fresh)){reconciled.put(o);continue;}
+                // A new occurrence ID invalidates already queued broadcasts and notification actions.
+                cancel.add(o.optString("id"));
+                JSONArray history=o.optJSONArray("history");if(history==null)history=new JSONArray();
+                JSONObject audit=new JSONObject();put(audit,"status","RESCHEDULED");put(audit,"recorded_at",now());put(audit,"old_time",o.optString("time"));put(audit,"new_time",fresh.optString("time"));history.put(audit);
+                put(fresh,"history",history);put(fresh,"rescheduled_at",now());reconciled.put(fresh);changed=true;
+            }
+            for(Map.Entry<String,JSONObject> entry:desired.entrySet())if(!seen.contains(entry.getKey())){reconciled.put(occurrence(entry.getValue(),day));changed=true;}
+            if(changed){write(c,key,reconciled);for(String id:cancel)ReminderAlarm.cancel(c,id);}
+            old=reconciled;
         }
-        if(changed)write(c,key,old);
         ArrayList<JSONObject> result=new ArrayList<>();for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o!=null&&!o.optBoolean("cancelled"))result.add(o);}
         Collections.sort(result,(a,b)->{int v=a.optString("time").compareTo(b.optString("time"));return v==0?a.optString("id").compareTo(b.optString("id")):v;});return result;
     }
     public static synchronized void save(Context c,JSONObject t){
-        today(c); // Snapshot intervening days before changing the plan.
+        today(c);
         JSONArray old=read(c,"templates"),next=new JSONArray();boolean found=false;
         for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o.optString("id").equals(t.optString("id"))){next.put(t);found=true;}else next.put(o);}
         if(!found)next.put(t);write(c,"templates",next);
-        String key="day:"+date();JSONArray a=read(c,key),b=new JSONArray();
-        for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);
-            // Keep explicit historical completions. Future pending occurrence may be rescheduled.
-            if(o.optString("template").equals(t.optString("id"))&&o.optString("status","PENDING").equals("PENDING")&&(o.optString("day")+" "+o.optString("time")).compareTo(now().substring(0,16))>=0){ReminderAlarm.cancel(c,o.optString("id"));continue;}b.put(o);
-        }write(c,key,b);today(c);ReminderAlarm.schedule(c);
+        // Reconcile immediately with the saved plan. The same reconciliation also repairs stale v0.5/v0.6 records on upgrade.
+        today(c);ReminderAlarm.schedule(c);
     }
     public static synchronized void mark(Context c,String id,String status){mark(c,id,status,null);}
     public static synchronized void mark(Context c,String id,String status,String completed){
