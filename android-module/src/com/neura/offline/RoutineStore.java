@@ -55,15 +55,16 @@ public final class RoutineStore {
         }
         prefs(c).edit().putBoolean("arogya_seed_v03",true).commit();
     }
-    public static synchronized ArrayList<JSONObject> today(Context c){
-        seed(c);String day=date(),key="day:"+day;JSONArray old=read(c,key),ts=read(c,"templates");
+    public static synchronized ArrayList<JSONObject> today(Context c){return forDate(c,date());}
+    public static synchronized ArrayList<JSONObject> forDate(Context c,String day){
+        seed(c);String key="day:"+day;JSONArray old=read(c,key),ts=read(c,"templates");
         HashMap<String,JSONObject> by=new HashMap<>();
         for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o!=null)by.put(o.optString("template"),o);}
         boolean changed=false;
-        for(int i=0;i<ts.length();i++){
+        if(day.equals(date()))for(int i=0;i<ts.length();i++){
             JSONObject t=ts.optJSONObject(i);if(t==null||t.optBoolean("archived")||(t.optInt("days")&(1<<weekday(day)))==0)continue;
             if(by.containsKey(t.optString("id")))continue;
-            JSONObject o=copy(t);put(o,"template",t.optString("id"));put(o,"id",UUID.randomUUID().toString());put(o,"day",day);put(o,"status","PENDING");old.put(o);changed=true;
+            JSONObject o=copy(t);String detail=t.optString("detail");if("Tablet".equals(t.optString("category"))){String dose=t.optString("dose"),timing=t.optString("timing");detail=(dose.isEmpty()?"":dose+" · ")+(timing.isEmpty()?"":timing+" · ")+detail;}else if("Water".equals(t.optString("category"))&&!t.optString("quantity").isEmpty()){detail=t.optString("quantity")+" ml"+(detail.isEmpty()?"":" · "+detail);}put(o,"detail",detail);put(o,"template",t.optString("id"));put(o,"id",UUID.randomUUID().toString());put(o,"day",day);put(o,"status","PENDING");old.put(o);changed=true;
         }
         if(changed)write(c,key,old);
         ArrayList<JSONObject> result=new ArrayList<>();for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o!=null&&!o.optBoolean("cancelled"))result.add(o);}
@@ -76,13 +77,13 @@ public final class RoutineStore {
         String key="day:"+date();JSONArray a=read(c,key),b=new JSONArray();
         for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);
             // Keep explicit historical completions. Future pending occurrence may be rescheduled.
-            if(o.optString("template").equals(t.optString("id"))&&o.optString("status","PENDING").equals("PENDING")){ReminderAlarm.cancel(c,o.optString("id"));continue;}b.put(o);
+            if(o.optString("template").equals(t.optString("id"))&&o.optString("status","PENDING").equals("PENDING")&&(o.optString("day")+" "+o.optString("time")).compareTo(now().substring(0,16))>=0){ReminderAlarm.cancel(c,o.optString("id"));continue;}b.put(o);
         }write(c,key,b);today(c);ReminderAlarm.schedule(c);
     }
     public static synchronized void mark(Context c,String id,String status){
         if(!Arrays.asList("PENDING","DONE","NOT_DONE").contains(status))return;
-        String k="day:"+date();JSONArray a=read(c,k);
-        for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(!o.optString("id").equals(id))continue;
+        String k=null;JSONArray a=null;int found=-1;TreeSet<String> keys=new TreeSet<>(prefs(c).getAll().keySet());for(String key:keys.descendingSet()){if(!key.startsWith("day:"))continue;JSONArray ar=read(c,key);for(int j=0;j<ar.length();j++){JSONObject o=ar.optJSONObject(j);if(o!=null&&o.optString("id").equals(id)){k=key;a=ar;found=j;break;}}if(found>=0)break;}if(found<0){ReminderAlarm.cancel(c,id);return;}
+        {JSONObject o=a.optJSONObject(found);
             put(o,"status",status);put(o,"recorded_at",now());put(o,"completed_at","DONE".equals(status)?now():"");
             JSONArray h=o.optJSONArray("history");if(h==null)h=new JSONArray();JSONObject e=new JSONObject();put(e,"status",status);put(e,"recorded_at",now());h.put(e);put(o,"history",h);
         }write(c,k,a);ReminderAlarm.cancel(c,id);ReminderAlarm.schedule(c);
