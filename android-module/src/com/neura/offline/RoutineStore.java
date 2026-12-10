@@ -17,7 +17,7 @@ public final class RoutineStore {
     public static int weekday(String d){try{Calendar c=Calendar.getInstance();c.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(d));return (c.get(Calendar.DAY_OF_WEEK)+5)%7;}catch(Exception e){throw new IllegalArgumentException(e);}}
     public static String status(JSONObject o){String s=o.optString("status","PENDING");if(!s.equals("PENDING"))return s.replace('_',' ');if(o.optString("day").compareTo(date())<0)return "UNRECORDED";return (o.optString("day")+" "+o.optString("time")).compareTo(now().substring(0,16))<0?"OVERDUE":"UPCOMING";}
     public static synchronized void seed(Context c){
-        if(prefs(c).getBoolean("arogya_seed_v03",false)){migrateV05(c);return;}
+        if(prefs(c).getBoolean("arogya_seed_v03",false)){migrateV05(c);migrateV09(c);return;}
         JSONArray old=read(c,"templates");if(old.length()==0){
             String[][] rows={
               {"04:00","Other","Wake + personal reading",""},
@@ -53,7 +53,26 @@ public final class RoutineStore {
             }
             write(c,"templates",old);
         }
-        SharedPreferences.Editor edit=prefs(c).edit().putBoolean("arogya_seed_v03",true);if(!prefs(c).contains("reminders_enabled"))edit.putBoolean("reminders_enabled",true).putLong("reminders_since",System.currentTimeMillis());edit.commit();migrateV05(c);
+        SharedPreferences.Editor edit=prefs(c).edit().putBoolean("arogya_seed_v03",true);if(!prefs(c).contains("reminders_enabled"))edit.putBoolean("reminders_enabled",true).putLong("reminders_since",System.currentTimeMillis());edit.commit();migrateV05(c);migrateV09(c);
+    }
+    // Apply only the approved built-in schedule changes; do not rewrite recorded days.
+    private static void migrateV09(Context c){
+        SharedPreferences p=prefs(c);if(p.getBoolean("v09_schedule_migration",false))return;
+        JSONArray ts=read(c,"templates");
+        for(int i=0;i<ts.length();i++){
+            JSONObject t=ts.optJSONObject(i);if(t==null)continue;
+            String id=t.optString("id"),title=t.optString("title");
+            if(id.equals("arogya-seed-1")&&title.equalsIgnoreCase("Tummy / core exercise"))put(t,"title","Core exercise");
+            if(!"Water".equals(t.optString("category")))continue;
+            switch(id){
+                case "arogya-seed-15":put(t,"time","15:15");break;
+                case "arogya-seed-16":put(t,"time","16:00");break;
+                case "arogya-seed-18":put(t,"time","16:45");break;
+                case "arogya-seed-20":put(t,"time","17:30");break;
+            }
+        }
+        // Today's pending rows will be reconciled by forDate; acknowledged rows stay intact.
+        if(!p.edit().putString("templates",ts.toString()).putBoolean("v09_schedule_migration",true).commit())throw new IllegalStateException("Schedule migration failed");
     }
     private static void migrateV05(Context c){
         SharedPreferences p=prefs(c);if(p.getBoolean("v05_repeat_migration",false))return;
