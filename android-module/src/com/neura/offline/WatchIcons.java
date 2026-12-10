@@ -90,7 +90,7 @@ public final class WatchIcons {
                 });
                 Object list=get(Class.forName(PROVIDER),"getEnabledAppConfigList");
                 if(list instanceof List)for(Object item:(List<?>)list)vendorTypes.add(number(item,"getMsgType"));
-                confirmed.clear();confirmedConnection=live;running=this;
+                if(confirmedConnection!=live)confirmed.clear();confirmedConnection=live;running=this;
                 if(!yes(call(service,"setCustomMessageCallback",new Class<?>[]{callbackClass},proxy)))throw new IllegalStateException("Watch command queue rejected callback.");
                 status(c,"Reading watch registration table; no existing icons will be overwritten.");
                 Toast.makeText(activity,"Reading watch icon support…",Toast.LENGTH_SHORT).show();
@@ -130,6 +130,15 @@ public final class WatchIcons {
             valid();
             if(kindIndex>=KINDS.length){finish("Registered "+confirmed.size()+" category icons on this connected watch. Test them in the reminder settings.");return;}
             activeKind=KINDS[kindIndex++];
+            for(Map.Entry<Integer,Object> entry:registrations.entrySet()){
+                if(name(activeKind).equals(get(entry.getValue(),"getName"))){
+                    // A prior registration may have been made by a previous process.
+                    // Never claim an unverified icon or create a duplicate entry.
+                    Integer known=confirmed.get(activeKind);if(known!=null&&!known.equals(entry.getKey()))confirmed.remove(activeKind);
+                    next();return;
+                }
+            }
+            confirmed.remove(activeKind);
             // No changes to existing registrations, even when a label resembles ours.
             if(registrations.size()>=capacity){finish("Watch icon capacity reached; "+confirmed.size()+" new icons confirmed. Other categories use clean text.");return;}
             activeType=-1;for(int id=0xfe;id>=0x81;id--)if(!registrations.containsKey(id)&&!vendorTypes.contains(id)){activeType=id;break;}
