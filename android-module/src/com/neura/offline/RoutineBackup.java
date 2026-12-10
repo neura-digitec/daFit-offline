@@ -6,7 +6,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 public final class RoutineBackup {
-    private static boolean allowed(String k){return k.equals("templates")||k.equals("contacts")||k.startsWith("day:")||Arrays.asList("arogya_seed_v03","v05_repeat_migration","snapshot_through","reminder_sound","reminder_sound_uri","preview_enabled","preview_minutes","automatic_monthly","watch_reminders_enabled","reminders_enabled","reminders_since").contains(k);}
+    private static boolean allowed(String k){return k.equals("templates")||k.equals("contacts")||k.startsWith("day:")||Arrays.asList("arogya_seed_v03","v05_repeat_migration","v09_schedule_migration","snapshot_through","reminder_sound","reminder_sound_uri","preview_enabled","preview_minutes","automatic_monthly","watch_reminders_enabled","reminders_enabled","reminders_since").contains(k);}
     public static void save(Context c,Uri uri)throws Exception{
         JSONObject root=new JSONObject(),data=new JSONObject();root.put("format","DaFitRoutineBackup1");
         for(Map.Entry<String,?> e:RoutineStore.prefs(c).getAll().entrySet())if(allowed(e.getKey()))data.put(e.getKey(),e.getValue());
