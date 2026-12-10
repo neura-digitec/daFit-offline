@@ -14,7 +14,7 @@ public final class RoutineHomeView extends LinearLayout implements SharedPrefere
     private final TextView count,previous,current,detail,next,done,notDone,back,forward;
     private final ProgressBar progress;
     private ArrayList<JSONObject> rows=new ArrayList<>();
-    private int selected=-1,position=-1; private String lastDay="";
+    private String selectedId=null; private int position=-1; private String lastDay="", displayedId=null; private boolean displayedPending=false;
     private boolean queued=false;
     private final Runnable tick=new Runnable(){public void run(){if(!isAttachedToWindow())return;update();handler.postDelayed(this,30000);}};
     public RoutineHomeView(Context c){this(c,null);}
@@ -30,9 +30,9 @@ public final class RoutineHomeView extends LinearLayout implements SharedPrefere
         current=label("",15,DARK,true);current.setOnClickListener(v->open("Tasks"));card.addView(current);
         detail=label("",12,MUTED,false);detail.setMaxLines(2);detail.setOnClickListener(v->open("Tasks"));card.addView(detail);
         LinearLayout actions=new LinearLayout(c);actions.setGravity(Gravity.CENTER_VERTICAL);
-        back=chip("‹",0xffedf4f4,DARK,()->{selected=Math.max(0,position-1);update();});
+        back=chip("‹",0xffedf4f4,DARK,()->{browse(position<0?rows.size()-1:position-1);});
         done=chip("Done",TEAL,Color.WHITE,()->mark("DONE"));notDone=chip("Not Done",0xffffeded,0xffb43b46,()->mark("NOT_DONE"));
-        forward=chip("›",0xffedf4f4,DARK,()->{selected=Math.min(rows.size()-1,position+1);update();});
+        forward=chip("›",0xffedf4f4,DARK,()->{browse(position+1);});
         for(TextView t:new TextView[]{back,done,notDone,forward}){LayoutParams lp=new LayoutParams(0,dp(38),t==back||t==forward?1:2);lp.setMargins(dp(2),dp(4),dp(2),dp(4));actions.addView(t,lp);}card.addView(actions);
         next=label("",12,MUTED,false);next.setOnClickListener(v->open("Tasks"));card.addView(next);
         LinearLayout links=new LinearLayout(c);for(String s:new String[]{"Medicines","Water","Tomorrow"}){TextView b=chip(s,0xfff3f8f8,TEAL,()->open(s));LayoutParams lp=new LayoutParams(0,dp(32),1);lp.setMargins(dp(2),dp(5),dp(2),0);links.addView(b,lp);}card.addView(links);
@@ -42,22 +42,39 @@ public final class RoutineHomeView extends LinearLayout implements SharedPrefere
     private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(getContext());t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);t.setPadding(0,dp(2),0,dp(2));return t;}
     private TextView chip(String s,int bg,int fg,Runnable r){TextView v=label(s,13,fg,true);v.setGravity(Gravity.CENTER);v.setBackground(bg(bg,9));v.setOnClickListener(w->r.run());return v;}
     private void open(String filter){Intent i=new Intent(getContext(),RoutineHubActivity.class);i.putExtra("filter",filter);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);getContext().startActivity(i);}
-    private void mark(String status){if(position>=0&&position<rows.size()){RoutineStore.mark(getContext(),rows.get(position).optString("id"),status);update();}}
+    private void browse(int i){if(i>=0&&i<rows.size()){selectedId=rows.get(i).optString("id");displayedPending=false;update();}}
+    private void mark(String status){if(position>=0&&position<rows.size()&&pending(rows.get(position))){RoutineStore.mark(getContext(),rows.get(position).optString("id"),status);update();}}
+    private boolean pending(JSONObject o){return "PENDING".equals(o.optString("status","PENDING"));}
+    private int indexOf(String id){if(id!=null)for(int i=0;i<rows.size();i++)if(id.equals(rows.get(i).optString("id")))return i;return -1;}
     private String line(String name,JSONObject o){return name+" · "+TaskVisuals.time(o)+"  "+TaskVisuals.title(o)+"  · "+RoutineStore.status(o);}
     private void update(){
-        if(!lastDay.equals(RoutineStore.date())){lastDay=RoutineStore.date();selected=-1;}
-        rows=RoutineStore.today(getContext());String time=RoutineStore.fmt(new Date(),"HH:mm");position=-1;int n=0;
-        for(JSONObject o:rows)if("DONE".equals(o.optString("status")))n++;
+        if(!lastDay.equals(RoutineStore.date())){lastDay=RoutineStore.date();selectedId=null;displayedId=null;displayedPending=false;}
+        rows=RoutineStore.today(getContext());String time=RoutineStore.fmt(new Date(),"HH:mm");int n=0,ack=0;
+        boolean[] waiting=new boolean[rows.size()];String[] times=new String[rows.size()];
+        for(int i=0;i<rows.size();i++){JSONObject o=rows.get(i);waiting[i]=pending(o);times[i]=o.optString("time");if(!waiting[i])ack++;if("DONE".equals(o.optString("status")))n++;}
         count.setText(n+"/"+rows.size());progress.setProgress(rows.isEmpty()?0:100*n/rows.size());
-        if(!rows.isEmpty()){
-            if(selected>=0)position=Math.min(selected,rows.size()-1);
-            else{for(int i=0;i<rows.size();i++)if(rows.get(i).optString("time").compareTo(time)<=0)position=i;if(position<0)position=0;}
+        int old=indexOf(displayedId);
+        // The same path handles Done from the card, timeline, or notification.
+        if(displayedPending&&old>=0&&!waiting[old]){
+            int advance=TaskFocus.after(waiting,old);
+            selectedId=advance>=0?rows.get(advance).optString("id"):null;
         }
-        if(position<0){previous.setText("");current.setText("No tasks scheduled");detail.setText("");next.setText("");}
-        else{JSONObject o=rows.get(position);previous.setText(position>0?line("Previous",rows.get(position-1)):"Previous · none");
-            current.setText(line(selected<0?"Current":"Selected",o));detail.setText(o.optString("detail"));
-            next.setText(position+1<rows.size()?line("Next",rows.get(position+1)):"Next · none");}
-        done.setEnabled(position>=0);notDone.setEnabled(position>=0);back.setEnabled(position>0);forward.setEnabled(position>=0&&position+1<rows.size());
+        position=indexOf(selectedId);
+        if(position<0){selectedId=null;position=TaskFocus.automatic(times,waiting,time);}
+        int nextPending=TaskFocus.next(waiting,position);
+        if(position<0){
+            previous.setText(rows.isEmpty()?"":line("Previous",rows.get(rows.size()-1)));
+            current.setText(rows.isEmpty()?"No tasks scheduled":n==rows.size()?"All tasks completed today":"All tasks reviewed today");
+            detail.setText(rows.isEmpty()?"":n+" done · "+(ack-n)+" not done");next.setText("Next · none today");
+            displayedId=null;displayedPending=false;
+        }else{
+            JSONObject o=rows.get(position);previous.setText(position>0?line("Previous",rows.get(position-1)):"Previous · none");
+            current.setText(line(waiting[position]&&times[position].compareTo(time)>0?"Upcoming":selectedId==null?"Current":"Selected",o));
+            detail.setText(o.optString("detail"));
+            next.setText(nextPending>=0?line("Next",rows.get(nextPending)):"Next · none");
+            displayedId=o.optString("id");displayedPending=waiting[position];
+        }
+        done.setEnabled(position>=0&&waiting[position]);notDone.setEnabled(position>=0&&waiting[position]);back.setEnabled(position>0||(position<0&&!rows.isEmpty()));forward.setEnabled(position>=0&&position+1<rows.size());
         for(TextView v:new TextView[]{done,notDone,back,forward})v.setAlpha(v.isEnabled()?1f:.35f);
     }
     @Override protected void onAttachedToWindow(){super.onAttachedToWindow();RoutineStore.seed(getContext());RoutineStore.prefs(getContext()).registerOnSharedPreferenceChangeListener(this);handler.post(tick);ReminderAlarm.schedule(getContext());}
