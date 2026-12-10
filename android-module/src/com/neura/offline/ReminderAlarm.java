@@ -27,7 +27,7 @@ public final class ReminderAlarm extends BroadcastReceiver {
     }
     private static void cancelAction(Context c,String action,String id){PendingIntent p=intent(c,action,id,PendingIntent.FLAG_NO_CREATE);if(p!=null){AlarmManager a=alarms(c);if(a!=null)a.cancel(p);p.cancel();}}
     public static void cancel(Context c,String id){
-        cancelAction(c,FIRE,id);NotificationManager n=notifications(c);if(n!=null)n.cancel(id,1);
+        cancelAction(c,FIRE,id);cancelAction(c,DONE,id);cancelAction(c,NOT_DONE,id);NotificationManager n=notifications(c);if(n!=null)n.cancel(id,1);
         RoutineStore.prefs(c).edit().remove("alarm:"+id).apply();
     }
     public static void enable(Context c,boolean enable){
@@ -58,7 +58,7 @@ public final class ReminderAlarm extends BroadcastReceiver {
             String id=o.optString("id");long due=target(o);
             if(!o.optBoolean("remind",true)||!"PENDING".equals(o.optString("status","PENDING"))||due==Long.MAX_VALUE){cancel(c,id);continue;}
             long previous=p.getLong("alarm:"+id,0);
-            if(due<since&&previous==0)continue;
+            if(due<since&&previous==0&&o.optString("rescheduled_at").isEmpty())continue;
             long first=due-advance(o)*MIN;
             long when=previous>now?previous:Math.max(now+1000,first);
             // Re-arm even a saved future alarm after boot, rather than trusting an obsolete PendingIntent.
@@ -112,6 +112,11 @@ public final class ReminderAlarm extends BroadcastReceiver {
         if(!FIRE.equals(action)||!RoutineStore.prefs(c).getBoolean("reminders_enabled",true))return;
         for(JSONObject o:RoutineStore.today(c))if(id.equals(o.optString("id"))&&o.optBoolean("remind",true)&&"PENDING".equals(o.optString("status","PENDING"))){
             long now=System.currentTimeMillis(),due=target(o);if(due==Long.MAX_VALUE){cancel(c,id);return;}
+            // An alarm already queued before a plan edit must not fire against a future schedule.
+            long armed=RoutineStore.prefs(c).getLong("alarm:"+id,0);
+            if(armed==0){schedule(c);return;}
+            long earliest=due-advance(o)*MIN;
+            if(now+1000<Math.max(armed,earliest)){arm(c,Math.max(armed,earliest),intent(c,FIRE,id,PendingIntent.FLAG_UPDATE_CURRENT));return;}
             boolean early=now<due;
             deliver(c,o,early,true);
             long next=early?due:now+repeat(o)*MIN;
