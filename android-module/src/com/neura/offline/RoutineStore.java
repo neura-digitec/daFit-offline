@@ -37,9 +37,19 @@ public final class RoutineStore {
               {"20:15","Food","Dinner","Arogya meal slot — customize weekday meal"},{"20:40","Walk","After-dinner walk","10–15 min, gentle"},
               {"21:00","Other","Wind down & sleep","Lights low; no screens"}
             };
+            String[] veg={"bottle gourd (lauki)","ivy gourd (tindora)","beetroot–carrot","ridge gourd (turai)","cabbage","french beans & carrot","bottle gourd (lauki)"};
+            String[] dal={"moong","masoor","moong","masoor","moong","masoor","moong"};
             for(int i=0;i<rows.length;i++){
-                String[] r=rows[i];JSONObject t=new JSONObject();
-                put(t,"id","arogya-seed-"+i);put(t,"title",r[2]);put(t,"time",r[0]);put(t,"category",r[1]);put(t,"detail",r[3]);put(t,"days",127);put(t,"remind",true);put(t,"repeat","Water".equals(r[1])?2:4);old.put(t);
+                String[] r=rows[i];boolean rotates=i==3||i==5||i==12||i==17||i==21;
+                for(int d=0;d<(rotates?7:1);d++){
+                    JSONObject t=new JSONObject();String detail=r[3];
+                    if(i==3&&d>=5)detail+=" + walnut 1–2 (6 g)";
+                    if(i==5)detail=d==5?"Idli (3, ~150 g) + sambar (moong, 150 ml) + coconut–mint chutney (30 g)":(d==6?"2 jowar roti (60 g) + ":"2 chapati (atta 60 g) + ")+veg[d]+" sabzi (150 g)";
+                    if(i==12)detail="Rice (cooked 150 g) + "+(d==6?"Protein (2) if needed, else ":"")+dal[d]+" dal (100 g) + "+veg[d]+" sabzi (100 g) + cucumber salad (100 g)";
+                    if(i==17)detail=d>=5?"Sprouts (50 g) / roasted chana (30 g)":"Roasted chana (30 g) OR sprouts (50 g)";
+                    if(i==21)detail="2 chapati (atta 60 g) + "+(d==1?"Protein (2) if needed, else ":"")+dal[d]+" dal (50 g) + "+veg[d]+" sabzi (100 g) + milk OR buttermilk (200 ml — his choice)";
+                    put(t,"id","arogya-seed-"+i+(rotates?"-"+d:""));put(t,"title",r[2]);put(t,"time",r[0]);put(t,"category",r[1]);put(t,"detail",detail);put(t,"days",rotates?1<<d:i==6?31:i==19?96:127);put(t,"remind",true);put(t,"repeat","Water".equals(r[1])?2:4);old.put(t);
+                }
             }
             write(c,"templates",old);
         }
