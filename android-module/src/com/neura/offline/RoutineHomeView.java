@@ -42,7 +42,7 @@ public final class RoutineHomeView extends LinearLayout implements SharedPrefere
         else{previous.setText(position>0?line("Previous",rows.get(position-1)):"Previous · none");current.setText(line("Current / selected",rows.get(position)));next.setText(position+1<rows.size()?line("Next",rows.get(position+1)):"Next · none");}
         done.setEnabled(position>=0);notDone.setEnabled(position>=0);back.setEnabled(position>0);forward.setEnabled(position>=0&&position+1<rows.size());
     }
-    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();RoutineStore.prefs(getContext()).registerOnSharedPreferenceChangeListener(this);handler.post(tick);ReminderAlarm.schedule(getContext());}
+    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();RoutineStore.seed(getContext());RoutineStore.prefs(getContext()).registerOnSharedPreferenceChangeListener(this);handler.post(tick);ReminderAlarm.schedule(getContext());}
     @Override protected void onDetachedFromWindow(){handler.removeCallbacksAndMessages(null);RoutineStore.prefs(getContext()).unregisterOnSharedPreferenceChangeListener(this);queued=false;super.onDetachedFromWindow();}
     @Override public void onSharedPreferenceChanged(SharedPreferences p,String k){if(k!=null&&(k.equals("templates")||k.startsWith("day:"))&&!queued){queued=true;handler.post(()->{queued=false;if(isAttachedToWindow())update();});}}
 }
