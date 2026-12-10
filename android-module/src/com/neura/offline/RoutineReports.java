@@ -92,7 +92,7 @@ public final class RoutineReports {
             daily.rows.add(new String[]{day,weekday(day),rows.isEmpty()?"No records":""+rows.size(),rows.isEmpty()?"":""+dd,rows.isEmpty()?"":""+nn,rows.isEmpty()?"":""+pp});
         }
         for(String[] row:grid.values()){if(row[1].equals("Tablet"))medCalendar.rows.add(row);else calendar.rows.add(row);}
-        summary.rows.add(new String[]{"Period",from+" through "+to});summary.rows.add(new String[]{"Recorded occurrences",""+total});summary.rows.add(new String[]{"Done",""+done});summary.rows.add(new String[]{"Not Done",""+not});summary.rows.add(new String[]{"Pending",""+pending});summary.rows.add(new String[]{"Coverage","Only routine occurrences materialized by the app; blank dates do not imply missed tasks."});ArrayList<Sheet> all=new ArrayList<>(Arrays.asList(summary,daily,tasks,tablets,water,calendar,medCalendar));addHealth(context,from,to,summary,all);combineDaily(daily,all);return all;
+        summary.rows.add(new String[]{"Period",from+" through "+to});summary.rows.add(new String[]{"Recorded occurrences",""+total});summary.rows.add(new String[]{"Done",""+done});summary.rows.add(new String[]{"Not Done",""+not});summary.rows.add(new String[]{"Pending",""+pending});summary.rows.add(new String[]{"Coverage","Past pending occurrences are unrecorded; reconstructed days reflect the saved plan and do not prove a task was done or missed. Blank dates do not imply missed tasks."});ArrayList<Sheet> all=new ArrayList<>(Arrays.asList(summary,daily,tasks,tablets,water,calendar,medCalendar));addHealth(context,from,to,summary,all);combineDaily(daily,all);return all;
     }
     private static void addHealth(Context c,String from,String to,Sheet summary,List<Sheet> all)throws Exception{
         String[][] specs={
@@ -135,10 +135,9 @@ public final class RoutineReports {
         summary.rows.add(new String[]{"Health source","Da Fit local crrepa-db, read-only. Vendor units and stored sample series retained; not inferred or interpolated."});
     }
     private static void combineDaily(Sheet daily,List<Sheet> sheets){
-        String[] old=daily.rows.get(0);String[] head=Arrays.copyOf(old,old.length+9);
-        String[] names={"Steps (stored)","Sleep deep (vendor units)","Sleep light (vendor units)","Sleep REM (vendor units)","HR avg (BPM)","SpO2 avg (%)","Exercise sessions","Exercise seconds","Water scheduled entries done"};
+        String[] old=daily.rows.get(0);String[] head=Arrays.copyOf(old,old.length+10);
+        String[] names={"Steps (stored)","Sleep deep (vendor units)","Sleep light (vendor units)","Sleep REM (vendor units)","HR avg (BPM)","SpO2 avg (%)","Exercise sessions","Exercise seconds","Water scheduled entries done","Medicines taken / scheduled"};
         System.arraycopy(names,0,head,old.length,names.length);daily.rows.set(0,head);
-        Map<String,List<String[]>> byDay=new HashMap<>();
         Map<String,Sheet> byName=new HashMap<>();for(Sheet sheet:sheets)byName.put(sheet.name,sheet);
         for(int i=1;i<daily.rows.size();i++){
             String[] row=daily.rows.get(i),out=Arrays.copyOf(row,head.length);Arrays.fill(out,row.length,out.length,"");String day=row[0];
@@ -146,10 +145,11 @@ public final class RoutineReports {
             if(step!=null)out[old.length]=step[1];
             if(sleep!=null){out[old.length+1]=sleep[1];out[old.length+2]=sleep[2];out[old.length+3]=sleep[4];}
             if(hr!=null)out[old.length+4]=hr[1];if(ox!=null)out[old.length+5]=ox[1];
-            Sheet exercise=byName.get("Exercise");int count=0;long seconds=0;boolean durationKnown=true;if(exercise!=null)for(int j=1;j<exercise.rows.size();j++){String[] v=exercise.rows.get(j);if(v[0].startsWith(day)){count++;try{seconds+=Long.parseLong(v[7]);}catch(Exception e){durationKnown=false;}}}
+            Sheet exercise=byName.get("Exercise");int count=0;long seconds=0;boolean durationKnown=true;if(exercise!=null)for(int j=1;j<exercise.rows.size();j++){String[] v=exercise.rows.get(j);if(v[0].startsWith(day)){count++;try{seconds+=Long.parseLong(v[6]);}catch(Exception e){durationKnown=false;}}}
             if(count>0){out[old.length+6]=""+count;if(durationKnown)out[old.length+7]=""+seconds;}
             Sheet water=byName.get("Water");int done=0,all=0;if(water!=null)for(int j=1;j<water.rows.size();j++){String[] v=water.rows.get(j);if(v[0].equals(day)){all++;if(v[6].equals("DONE"))done++;}}
             if(all>0)out[old.length+8]=done+"/"+all;
+            Sheet meds=byName.get("Tablets");int taken=0,scheduled=0;if(meds!=null)for(int j=1;j<meds.rows.size();j++){String[] v=meds.rows.get(j);if(v[0].equals(day)){scheduled++;if(v[6].equals("DONE"))taken++;}}if(scheduled>0)out[old.length+9]=taken+"/"+scheduled;
             daily.rows.set(i,out);
         }
     }
