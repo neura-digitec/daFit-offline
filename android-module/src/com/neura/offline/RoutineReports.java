@@ -64,23 +64,24 @@ public final class RoutineReports {
         z.finish();z.flush();
     }
     private static String date(Date d){return new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(d);}
+    private static Date parseDay(String d)throws Exception{if(!d.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))throw new IllegalArgumentException("Use YYYY-MM-DD");SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.US);f.setLenient(false);return f.parse(d);}
     private static String weekday(String d)throws Exception{return new SimpleDateFormat("EEEE",Locale.US).format(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(d));}
-    private static List<Sheet> gather(Context context,SharedPreferences prefs,String month)throws Exception{
+    private static List<Sheet> gather(Context context,SharedPreferences prefs,String from,String to)throws Exception{
         Sheet summary=new Sheet("Summary",new String[]{"Item","Value"});
         Sheet daily=new Sheet("Daily Overview",new String[]{"Date","Day","Recorded occurrences","Done","Not Done","Pending"});
         Sheet tasks=new Sheet("Daily Tasks",HEAD), tablets=new Sheet("Tablets",HEAD), water=new Sheet("Water",HEAD);
-        Calendar cal=Calendar.getInstance();cal.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(month+"-01"));int days=cal.getActualMaximum(Calendar.DAY_OF_MONTH);
+        Calendar cal=Calendar.getInstance();cal.setTime(parseDay(from));ArrayList<String> dates=new ArrayList<>();while(date(cal.getTime()).compareTo(to)<=0){dates.add(date(cal.getTime()));if(dates.size()>3660)throw new IllegalArgumentException("Choose a range of at most 3660 days");cal.add(Calendar.DAY_OF_YEAR,1);}int days=dates.size();if(days==0)throw new IllegalArgumentException("From date must precede To date");
         String[] ch=new String[4+days];ch[0]="Scheduled";ch[1]="Category";ch[2]="Task";ch[3]="Details";
-        for(int i=1;i<=days;i++){cal.set(Calendar.DAY_OF_MONTH,i);ch[i+3]=date(cal.getTime())+" "+new SimpleDateFormat("EEE",Locale.US).format(cal.getTime());}
-        Sheet calendar=new Sheet("Task Calendar",ch);
+        for(int i=1;i<=days;i++){ch[i+3]=dates.get(i-1)+" "+new SimpleDateFormat("EEE",Locale.US).format(parseDay(dates.get(i-1)));}
+        Sheet calendar=new Sheet("Task Calendar",ch), medCalendar=new Sheet("Medicine Calendar",ch.clone());
         LinkedHashMap<String,String[]> grid=new LinkedHashMap<>();int total=0,done=0,not=0,pending=0;
         for(int d=1;d<=days;d++){
-            cal.set(Calendar.DAY_OF_MONTH,d);String day=date(cal.getTime());JSONArray ar=new JSONArray(prefs.getString("day:"+day,"[]"));ArrayList<JSONObject> rows=new ArrayList<>();
+            String day=dates.get(d-1);JSONArray ar=new JSONArray(prefs.getString("day:"+day,"[]"));ArrayList<JSONObject> rows=new ArrayList<>();
             for(int i=0;i<ar.length();i++)rows.add(ar.getJSONObject(i));
             Collections.sort(rows,(a,b)->a.optString("time").compareTo(b.optString("time")));
             int dd=0,nn=0,pp=0;
             for(JSONObject o:rows){
-                String category=o.optString("category"),status=o.optString("status","PENDING");
+                if(o.optBoolean("cancelled"))continue;String category=o.optString("category"),status=o.optString("status","PENDING");if(status.equals("PENDING")&&day.compareTo(RoutineStore.date())<0)status="UNRECORDED";
                 String[] row={day,weekday(day),o.optString("time"),category,o.optString("title"),o.optString("detail"),status,o.optString("completed_at"),o.optString("recorded_at")};
                 if("Tablet".equals(category))tablets.rows.add(row);else if("Water".equals(category))water.rows.add(row);else tasks.rows.add(row);
                 if("DONE".equals(status))dd++;else if("NOT_DONE".equals(status))nn++;else pp++;
@@ -90,10 +91,10 @@ public final class RoutineReports {
             total+=rows.size();done+=dd;not+=nn;pending+=pp;
             daily.rows.add(new String[]{day,weekday(day),rows.isEmpty()?"No records":""+rows.size(),rows.isEmpty()?"":""+dd,rows.isEmpty()?"":""+nn,rows.isEmpty()?"":""+pp});
         }
-        calendar.rows.addAll(grid.values());
-        summary.rows.add(new String[]{"Month",month});summary.rows.add(new String[]{"Recorded occurrences",""+total});summary.rows.add(new String[]{"Done",""+done});summary.rows.add(new String[]{"Not Done",""+not});summary.rows.add(new String[]{"Pending",""+pending});summary.rows.add(new String[]{"Coverage","Only routine occurrences materialized by the app; blank dates do not imply missed tasks."});ArrayList<Sheet> all=new ArrayList<>(Arrays.asList(summary,daily,tasks,tablets,water,calendar));addHealth(context,month,summary,all);return all;
+        for(String[] row:grid.values()){if(row[1].equals("Tablet"))medCalendar.rows.add(row);else calendar.rows.add(row);}
+        summary.rows.add(new String[]{"Period",from+" through "+to});summary.rows.add(new String[]{"Recorded occurrences",""+total});summary.rows.add(new String[]{"Done",""+done});summary.rows.add(new String[]{"Not Done",""+not});summary.rows.add(new String[]{"Pending",""+pending});summary.rows.add(new String[]{"Coverage","Only routine occurrences materialized by the app; blank dates do not imply missed tasks."});ArrayList<Sheet> all=new ArrayList<>(Arrays.asList(summary,daily,tasks,tablets,water,calendar,medCalendar));addHealth(context,from,to,summary,all);combineDaily(daily,all);return all;
     }
-    private static void addHealth(Context c,String month,Sheet summary,List<Sheet> all)throws Exception{
+    private static void addHealth(Context c,String from,String to,Sheet summary,List<Sheet> all)throws Exception{
         String[][] specs={
           {"Steps","SPORT","DATE","STEPS","CALORY","DISTANCE","TIME","STEPS_CATEGORY","TIME_INTERVAL"},
           {"Sleep","SLEEP","DATE","DEEP","SHALLOW","SOBER","REM","DETAIL","COMPLETION"},
@@ -109,7 +110,7 @@ public final class RoutineReports {
         android.database.sqlite.SQLiteDatabase db=null;
         try{if(f.isFile())db=android.database.sqlite.SQLiteDatabase.openDatabase(f.getAbsolutePath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);}
         catch(Exception e){summary.rows.add(new String[]{"Health database","Read-only open failed: "+e.getClass().getSimpleName()});}
-        Calendar cal=Calendar.getInstance();cal.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(month+"-01"));long start=cal.getTimeInMillis();cal.add(Calendar.MONTH,1);long end=cal.getTimeInMillis();
+        Calendar cal=Calendar.getInstance();cal.setTime(parseDay(from));long start=cal.getTimeInMillis();cal.setTime(parseDay(to));cal.add(Calendar.DAY_OF_YEAR,1);long end=cal.getTimeInMillis();
         try{
             for(String[] spec:specs){
                 String[] head=Arrays.copyOfRange(spec,2,spec.length);head[0]="Date / time (local)";
@@ -133,11 +134,31 @@ public final class RoutineReports {
         }finally{if(db!=null)db.close();}
         summary.rows.add(new String[]{"Health source","Da Fit local crrepa-db, read-only. Vendor units and stored sample series retained; not inferred or interpolated."});
     }
+    private static void combineDaily(Sheet daily,List<Sheet> sheets){
+        String[] old=daily.rows.get(0);String[] head=Arrays.copyOf(old,old.length+9);
+        String[] names={"Steps (stored)","Sleep deep (vendor units)","Sleep light (vendor units)","Sleep REM (vendor units)","HR avg (BPM)","SpO2 avg (%)","Exercise sessions","Exercise seconds","Water scheduled entries done"};
+        System.arraycopy(names,0,head,old.length,names.length);daily.rows.set(0,head);
+        Map<String,List<String[]>> byDay=new HashMap<>();
+        Map<String,Sheet> byName=new HashMap<>();for(Sheet sheet:sheets)byName.put(sheet.name,sheet);
+        for(int i=1;i<daily.rows.size();i++){
+            String[] row=daily.rows.get(i),out=Arrays.copyOf(row,head.length);Arrays.fill(out,row.length,out.length,"");String day=row[0];
+            String[] step=one(byName.get("Steps"),day),sleep=one(byName.get("Sleep"),day),hr=one(byName.get("Heart Rate Daily"),day),ox=one(byName.get("SpO2 Daily"),day);
+            if(step!=null)out[old.length]=step[1];
+            if(sleep!=null){out[old.length+1]=sleep[1];out[old.length+2]=sleep[2];out[old.length+3]=sleep[4];}
+            if(hr!=null)out[old.length+4]=hr[1];if(ox!=null)out[old.length+5]=ox[1];
+            Sheet exercise=byName.get("Exercise");int count=0;long seconds=0;boolean durationKnown=true;if(exercise!=null)for(int j=1;j<exercise.rows.size();j++){String[] v=exercise.rows.get(j);if(v[0].startsWith(day)){count++;try{seconds+=Long.parseLong(v[7]);}catch(Exception e){durationKnown=false;}}}
+            if(count>0){out[old.length+6]=""+count;if(durationKnown)out[old.length+7]=""+seconds;}
+            Sheet water=byName.get("Water");int done=0,all=0;if(water!=null)for(int j=1;j<water.rows.size();j++){String[] v=water.rows.get(j);if(v[0].equals(day)){all++;if(v[6].equals("DONE"))done++;}}
+            if(all>0)out[old.length+8]=done+"/"+all;
+            daily.rows.set(i,out);
+        }
+    }
+    private static String[] one(Sheet s,String day){if(s==null)return null;String[] result=null;for(int j=1;j<s.rows.size();j++){String[] r=s.rows.get(j);if(r[0].startsWith(day)){if(result!=null)return null;result=r;}}return result;}
     private static void pdf(OutputStream out,List<Sheet> sheets,String month)throws IOException{
         PdfDocument doc=new PdfDocument();Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);int pageNo=1,y=0;PdfDocument.Page page=null;
         try{
             for(Sheet s:sheets){
-                if(s.name.equals("Task Calendar"))continue;
+                if(s.name.endsWith("Calendar"))continue;
                 if(page!=null){doc.finishPage(page);page=null;}
                 page=doc.startPage(new PdfDocument.PageInfo.Builder(595,842,pageNo++).create());Canvas c=page.getCanvas();p.setColor(Color.rgb(0,125,117));p.setTextSize(19);c.drawText("Da Fit Offline | "+month,35,44,p);p.setTextSize(15);c.drawText(s.name,35,71,p);y=95;p.setColor(Color.BLACK);p.setTextSize(10);
                 for(int r=1;r<s.rows.size();r++){
@@ -163,9 +184,14 @@ public final class RoutineReports {
         File dir=c.getExternalFilesDir("reports");if(dir==null)dir=new File(c.getFilesDir(),"reports");if(!dir.exists()&&!dir.mkdirs())throw new IOException("Cannot create folder");File f=new File(dir,filename);try(OutputStream out=new FileOutputStream(f)){writer.write(out);}return f.getAbsolutePath();
     }
     public static String export(Context context,SharedPreferences prefs,String month)throws Exception{
-        List<Sheet> sheets=gather(context,prefs,month);
-        String a=save(context,"DaFit_Routine_"+month+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",out->xlsx(out,sheets));
-        String b=save(context,"DaFit_Routine_"+month+".pdf","application/pdf",out->pdf(out,sheets,month));
-        return a+"\n"+b;
+        Calendar c=Calendar.getInstance();c.setTime(parseDay(month+"-01"));c.set(Calendar.DAY_OF_MONTH,c.getActualMaximum(Calendar.DAY_OF_MONTH));return exportRange(context,prefs,month+"-01",date(c.getTime()),true,true);
+    }
+    public static String exportRange(Context context,SharedPreferences prefs,String from,String to,boolean excel,boolean pdf)throws Exception{
+        parseDay(from);parseDay(to);if(from.compareTo(to)>0)throw new IllegalArgumentException("From date must be on or before To date");
+        RoutineStore.today(context);
+        List<Sheet> sheets=gather(context,prefs,from,to);String label=from+"_to_"+to;ArrayList<String> files=new ArrayList<>();
+        if(excel)files.add(save(context,"DaFit_Health_"+label+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",out->xlsx(out,sheets)));
+        if(pdf)files.add(save(context,"DaFit_Health_"+label+".pdf","application/pdf",out->pdf(out,sheets,label)));
+        return android.text.TextUtils.join("\n",files);
     }
 }
