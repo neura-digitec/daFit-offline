@@ -12,20 +12,20 @@ import android.widget.*;
 import org.json.*;
 import java.util.*;
 public final class RoutineHubActivity extends Activity {
-    private LinearLayout body; private String filter="All";
+    private LinearLayout body; private String filter="All"; private String selectedDay=RoutineStore.date();
     private int dp(int i){return Math.round(i*getResources().getDisplayMetrics().density);}
     private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(Color.DKGRAY);t.setPadding(dp(8),dp(6),dp(8),dp(6));return t;}
     private Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setOnClickListener(v->r.run());return b;}
-    @Override public void onCreate(Bundle b){super.onCreate(b);OfflineDiagnostics.install(this);RoutineStore.seed(this);render();}
+    @Override public void onCreate(Bundle b){setTheme(android.R.style.Theme_Material_Light_NoActionBar);super.onCreate(b);OfflineDiagnostics.install(this);RoutineStore.seed(this);render();}
     @Override public void onResume(){super.onResume();render();ReminderAlarm.schedule(this);}
     private void render(){
-        LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.WHITE);root.setPadding(dp(10),dp(12),dp(10),dp(6));
-        LinearLayout top=new LinearLayout(this);top.addView(button("Back",()->finish()));TextView title=label("Daily routine · "+RoutineStore.date(),19);top.addView(title,new LinearLayout.LayoutParams(0,-2,1));root.addView(top);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.WHITE);root.setPadding(dp(10),dp(12),dp(10),dp(6));root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(10),dp(12)+insets.getSystemWindowInsetTop(),dp(10),dp(6)+insets.getSystemWindowInsetBottom());return insets;});
+        LinearLayout top=new LinearLayout(this);top.addView(button("Back",()->finish()));TextView title=label("Daily routine · "+selectedDay,17);top.addView(title,new LinearLayout.LayoutParams(0,-2,1));top.addView(button("Date",()->pickDate()));root.addView(top);
         LinearLayout tabs=new LinearLayout(this);for(String s:new String[]{"All","Tasks","Medicines","Water"}){Button b=button(s,()->{filter=s;render();});b.setTextSize(12);b.setEnabled(!s.equals(filter));tabs.addView(b,new LinearLayout.LayoutParams(0,-2,1));}root.addView(tabs);
         LinearLayout actions=new LinearLayout(this);actions.addView(button("+ Add",()->edit(null)),new LinearLayout.LayoutParams(0,-2,1));actions.addView(button("Schedules",()->schedules()),new LinearLayout.LayoutParams(0,-2,1));actions.addView(button("Reminders",()->reminders()),new LinearLayout.LayoutParams(0,-2,1));root.addView(actions);
-        LinearLayout extras=new LinearLayout(this);extras.addView(button("Reports",()->reports()),new LinearLayout.LayoutParams(0,-2,1));extras.addView(button("Diagnostics",()->OfflineDiagnostics.show(this)),new LinearLayout.LayoutParams(0,-2,1));root.addView(extras);
+        LinearLayout extras=new LinearLayout(this);extras.addView(button("Reports",()->reports()),new LinearLayout.LayoutParams(0,-2,1));extras.addView(button("Exercise",()->exercise()),new LinearLayout.LayoutParams(0,-2,1));extras.addView(button("Diagnostics",()->OfflineDiagnostics.show(this)),new LinearLayout.LayoutParams(0,-2,1));root.addView(extras);
         ScrollView sc=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-        ArrayList<JSONObject> rows=RoutineStore.today(this);int done=0,shown=0;for(JSONObject o:rows)if(matches(o)){shown++;if("DONE".equals(o.optString("status")))done++;}
+        ArrayList<JSONObject> rows=RoutineStore.forDate(this,selectedDay);int done=0,shown=0;for(JSONObject o:rows)if(matches(o)){shown++;if("DONE".equals(o.optString("status")))done++;}
         body.addView(label(done+" / "+shown+" completed",18));
         for(JSONObject o:rows)if(matches(o)){
             String s=o.optString("time")+"  "+o.optString("title")+" · "+RoutineStore.status(o);
@@ -34,7 +34,17 @@ public final class RoutineHubActivity extends Activity {
             LinearLayout line=new LinearLayout(this);for(String st:new String[]{"Done","Not Done","Undo"}){Button b=button(st,()->{RoutineStore.mark(this,o.optString("id"),st.equals("Done")?"DONE":st.equals("Not Done")?"NOT_DONE":"PENDING");render();});line.addView(b,new LinearLayout.LayoutParams(0,-2,1));}body.addView(line);
             View divider=new View(this);divider.setBackgroundColor(0xffeeeeee);body.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
         }
-        if(shown==0)body.addView(label("No entries. Tap + Add to create your own schedule.",15));setContentView(root);
+        if(shown==0)body.addView(label(selectedDay.equals(RoutineStore.date())?"No entries. Tap + Add to create your own schedule.":"No stored occurrences for this date.",15));setContentView(root);root.requestApplyInsets();
+    }
+    private void pickDate(){
+        Calendar cal=Calendar.getInstance();try{cal.setTime(new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(selectedDay));}catch(Exception ignored){}
+        DatePickerDialog d=new DatePickerDialog(this,(v,y,m,day)->{selectedDay=String.format(Locale.US,"%04d-%02d-%02d",y,m+1,day);render();},cal.get(Calendar.YEAR),cal.get(Calendar.MONTH),cal.get(Calendar.DAY_OF_MONTH));
+        d.getDatePicker().setMaxDate(System.currentTimeMillis());d.show();
+    }
+    private void exercise(){
+        String[] names={"Start local exercise","Exercise history","Watch medicine reminders","Da Fit water tracking"};
+        String[] classes={"com.crrepa.band.my.training.GpsTrainingActivity","com.crrepa.band.my.training.TrainingHistoryActivity","com.crrepa.band.my.device.pillreminder.PillReminderActivity","com.crrepa.band.my.health.water.WaterReminderActivity"};
+        new AlertDialog.Builder(this).setTitle("Original Da Fit screens").setItems(names,(d,i)->{try{startActivity(new Intent().setClassName(getPackageName(),classes[i]));}catch(Exception e){Toast.makeText(this,"Screen unavailable: "+e.getClass().getSimpleName(),Toast.LENGTH_LONG).show();}}).show();
     }
     private boolean matches(JSONObject o){String c=o.optString("category");return filter.equals("All")||filter.equals("Medicines")&&c.equals("Tablet")||filter.equals("Water")&&c.equals("Water")||filter.equals("Tasks")&&!c.equals("Tablet")&&!c.equals("Water");}
     private void schedules(){
@@ -49,7 +59,9 @@ public final class RoutineHubActivity extends Activity {
         EditText time=field(l,"24-hour time (HH:mm)",initial==null?RoutineStore.fmt(new Date(),"HH:mm"):initial.optString("time"));
         time.setFocusable(false);time.setOnClickListener(v->{String[] parts=time.getText().toString().split(":");new TimePickerDialog(this,(picker,h,m)->time.setText(String.format(Locale.US,"%02d:%02d",h,m)),Integer.parseInt(parts[0]),Integer.parseInt(parts[1]),true).show();});
         Spinner cat=new Spinner(this);String[] types=RoutineStore.CATEGORIES;cat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,types));String category=initial==null?(filter.equals("Medicines")?"Tablet":filter.equals("Water")?"Water":"Other"):initial.optString("category");cat.setSelection(Math.max(0,Arrays.asList(types).indexOf(category)));l.addView(label("Category",14));l.addView(cat);
-        EditText detail=field(l,"Notes / water quantity / dosage",initial==null?"":initial.optString("detail"));
+        EditText detail=field(l,"Notes",initial==null?"":initial.optString("detail"));
+        EditText dose=field(l,"Medicine dose (e.g. 1 tablet)",initial==null?"":initial.optString("dose"));
+        EditText quantity=field(l,"Water quantity in ml (optional)",initial==null?"":initial.optString("quantity"));quantity.setInputType(2);
         Spinner timing=new Spinner(this);String[] timings={"Anytime","Before food","With food","After food"};timing.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,timings));timing.setSelection(initial==null?0:Math.max(0,Arrays.asList(timings).indexOf(initial.optString("timing"))));l.addView(label("Medicine timing (if applicable)",14));l.addView(timing);
         EditText repeat=field(l,"Repeat reminder (minutes)",initial==null?("Water".equals(category)?"2":"4"):""+initial.optInt("repeat","Water".equals(category)?2:4));repeat.setInputType(2);
         CheckBox remind=new CheckBox(this);remind.setText("Enable reminder for this entry");remind.setChecked(initial==null||initial.optBoolean("remind",true));l.addView(remind);
@@ -59,7 +71,7 @@ public final class RoutineHubActivity extends Activity {
             String name=title.getText().toString().trim(),tm=time.getText().toString(),ct=types[cat.getSelectedItemPosition()];int mask=0,n=0;for(int i=0;i<7;i++)if(days[i].isChecked())mask|=1<<i;try{n=Integer.parseInt(repeat.getText().toString());}catch(Exception ignored){}
             if(name.isEmpty()||!tm.matches("([01][0-9]|2[0-3]):[0-5][0-9]")||mask==0||n<1||n>1440){Toast.makeText(this,"Name, valid time, days and repeat 1–1440 required",Toast.LENGTH_LONG).show();return;}
             JSONObject o=initial==null?new JSONObject():RoutineStore.copy(initial);if(initial==null)RoutineStore.put(o,"id",UUID.randomUUID().toString());
-            RoutineStore.put(o,"title",name);RoutineStore.put(o,"time",tm);RoutineStore.put(o,"category",ct);RoutineStore.put(o,"detail",detail.getText().toString());RoutineStore.put(o,"timing",timings[timing.getSelectedItemPosition()]);RoutineStore.put(o,"days",mask);RoutineStore.put(o,"repeat",n);RoutineStore.put(o,"remind",remind.isChecked());RoutineStore.save(this,o);d.dismiss();render();
+            RoutineStore.put(o,"title",name);RoutineStore.put(o,"time",tm);RoutineStore.put(o,"category",ct);RoutineStore.put(o,"detail",detail.getText().toString());RoutineStore.put(o,"timing",timings[timing.getSelectedItemPosition()]);RoutineStore.put(o,"dose",dose.getText().toString().trim());RoutineStore.put(o,"quantity",quantity.getText().toString().trim());RoutineStore.put(o,"days",mask);RoutineStore.put(o,"repeat",n);RoutineStore.put(o,"remind",remind.isChecked());RoutineStore.save(this,o);d.dismiss();render();
         }));d.show();
     }
     private void reminders(){
