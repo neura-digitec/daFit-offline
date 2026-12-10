@@ -69,11 +69,11 @@ public final class ReminderAlarm extends BroadcastReceiver {
         if(!FIRE.equals(action)||!RoutineStore.prefs(c).getBoolean("reminders_enabled",false))return;
         if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){cancel(c,id);return;}
         for(JSONObject o:RoutineStore.today(c))if(id.equals(o.optString("id"))&&o.optBoolean("remind",true)&&"PENDING".equals(o.optString("status","PENDING"))){
-            show(c,o);long next=System.currentTimeMillis()+repeat(o)*60000L;
+            show(c,o);if(RoutineStore.prefs(c).getBoolean("watch_reminders_enabled",true))WatchReminder.send(c,o);long next=System.currentTimeMillis()+repeat(o)*60000L;
             RoutineStore.prefs(c).edit().putLong("alarm:"+id,next).commit();
             arm(c,next,intent(c,FIRE,id,PendingIntent.FLAG_UPDATE_CURRENT));return;
         }
         cancel(c,id);
     }
-    public static void preview(Context c){JSONObject o=new JSONObject();RoutineStore.put(o,"id","preview");RoutineStore.put(o,"time","Test");RoutineStore.put(o,"title","Local reminder");RoutineStore.put(o,"detail","This notification was generated without internet.");show(c,o);}
+    public static void preview(Context c){JSONObject o=new JSONObject();RoutineStore.put(o,"id","preview");RoutineStore.put(o,"time","Test");RoutineStore.put(o,"title","Local reminder");RoutineStore.put(o,"detail","This notification was generated without internet.");show(c,o);if(RoutineStore.prefs(c).getBoolean("watch_reminders_enabled",true))WatchReminder.send(c,o);}
 }
