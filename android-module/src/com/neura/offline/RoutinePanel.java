@@ -121,15 +121,13 @@ public final class RoutinePanel {
         }));dialog.show();
     }
     private void reports(){
-        EditText month=new EditText(host);month.setText(fmt(new Date(),"yyyy-MM"));new AlertDialog.Builder(host).setTitle("Export routine and tablet records (YYYY-MM)").setView(month).setNegativeButton("Cancel",null).setPositiveButton("Export CSV", (d,i)->{
-            String m=month.getText().toString().trim();if(!m.matches("[0-9]{4}-(0[1-9]|1[0-2])")){Toast.makeText(host,"Invalid month",Toast.LENGTH_LONG).show();return;}
-            try{File dir=host.getExternalFilesDir("reports");if(dir==null)dir=new File(host.getFilesDir(),"reports");if(!dir.exists()&&!dir.mkdirs())throw new IOException("Cannot create folder");
-                File f=new File(dir,"Routine_"+m+".csv");try(PrintWriter writer=new PrintWriter(new OutputStreamWriter(new FileOutputStream(f),java.nio.charset.StandardCharsets.UTF_8))){
-                    writer.println("Date,Day,Time,Category,Task,Details,Status,Completed at,Recorded at");
-                    TreeSet<String> keys=new TreeSet<>(prefs.getAll().keySet());for(String k:keys)if(k.startsWith("day:"+m+"-")){JSONArray a=array(k);for(int n=0;n<a.length();n++){JSONObject o=a.optJSONObject(n);String dt=o.optString("day");String[] values={dt,new String[]{"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"}[weekday(dt)],o.optString("time"),o.optString("category"),o.optString("title"),o.optString("detail"),o.optString("status"),o.optString("completed_at"),o.optString("recorded_at")};for(int j=0;j<values.length;j++){if(j>0)writer.print(",");String s=values[j];if(s.matches("^[=+@-].*"))s="'"+s;writer.print("\""+s.replace("\"","\"\"")+"\"");}writer.println();}}
-                    if(writer.checkError())throw new IOException("Write failed");
-                }
-                new AlertDialog.Builder(host).setTitle("Saved locally").setMessage(f.getAbsolutePath()+"\nRoutine records only. Smartwatch exports are not yet connected.").setPositiveButton("OK",null).show();
+        EditText month=new EditText(host);month.setText(fmt(new Date(),"yyyy-MM"));
+        new AlertDialog.Builder(host).setTitle("Monthly routine reports (YYYY-MM)").setView(month).setNegativeButton("Cancel",null).setPositiveButton("Excel + PDF",(d,i)->{
+            String m=month.getText().toString().trim();
+            if(!m.matches("[0-9]{4}-(0[1-9]|1[0-2])")){Toast.makeText(host,"Invalid month",Toast.LENGTH_LONG).show();return;}
+            try{
+                String files=RoutineReports.export(host,prefs,m);
+                new AlertDialog.Builder(host).setTitle("Saved locally").setMessage(files+"\nRoutine, tablet and water records only. Watch health export is not connected in this test build.").setPositiveButton("OK",null).show();
             }catch(Exception e){new AlertDialog.Builder(host).setTitle("Export failed").setMessage(e.toString()).setPositiveButton("OK",null).show();}
         }).show();
     }
