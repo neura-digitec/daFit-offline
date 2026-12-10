@@ -24,11 +24,12 @@ public final class RoutinePanel {
     private int selected = -1;
     private ArrayList<JSONObject> list = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private String lastRefresh = "";
     private final Runnable refresh = new Runnable() {
-        public void run() { if (!card.isAttachedToWindow()) return; render(); handler.postDelayed(this, 30000); }
+        public void run() { if (!card.isAttachedToWindow()) return; String minute=now().substring(0,16); if (!minute.equals(lastRefresh)) { lastRefresh=minute; updateTimeLabel(); } handler.postDelayed(this, 30000); }
     };
     public RoutinePanel(Activity host) {
-        this.host=host; prefs=host.getSharedPreferences("neura_offline_routines_v1",0);
+        this.host=host; OfflineDiagnostics.install(host); prefs=host.getSharedPreferences("neura_offline_routines_v1",0);
         card=new LinearLayout(host); card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12),dp(12),dp(12),dp(12));
         card.setBackground(bg(Color.WHITE,14));
@@ -51,18 +52,20 @@ public final class RoutinePanel {
     private static String id(){return UUID.randomUUID().toString();}
     private JSONObject cloneObj(JSONObject j){try{return new JSONObject(j.toString());}catch(Exception e){throw new IllegalStateException(e);}}
     private int weekday(String d){try{Calendar c=Calendar.getInstance();c.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(d));return (c.get(Calendar.DAY_OF_WEEK)+5)%7;}catch(Exception e){throw new IllegalArgumentException(e);}}
+    private TextView liveTime;
+    private void updateTimeLabel(){ if(!day.equals(date(new Date()))){day=date(new Date());selected=-1;render();return;} if(liveTime!=null)liveTime.setText("Updated "+fmt(new Date(),"HH:mm")); }
     private void load(){
         String key="day:"+day;
-        JSONArray a=array(key), templates=array("templates");
+        JSONArray a=array(key), templates=array("templates"); boolean changed=false;
         HashSet<String> existing=new HashSet<>();
         for(int i=0;i<a.length();i++)existing.add(a.optJSONObject(i).optString("template"));
         if(day.equals(date(new Date()))){
             for(int i=0;i<templates.length();i++){
                 JSONObject t=templates.optJSONObject(i);
                 if(t.optBoolean("archived") || (t.optInt("days")&(1<<weekday(day)))==0 || existing.contains(t.optString("id")))continue;
-                JSONObject o=cloneObj(t);put(o,"template",t.optString("id"));put(o,"id",id());put(o,"day",day);put(o,"status","PENDING");a.put(o);
+                JSONObject o=cloneObj(t);put(o,"template",t.optString("id"));put(o,"id",id());put(o,"day",day);put(o,"status","PENDING");a.put(o);changed=true;
             }
-            store(key,a);
+            if(changed)store(key,a);
         }
         list.clear();for(int i=0;i<a.length();i++)list.add(a.optJSONObject(i));
         Collections.sort(list,(a1,b)->{int c=a1.optString("time").compareTo(b.optString("time"));return c==0?a1.optString("id").compareTo(b.optString("id")):c;});
@@ -74,9 +77,9 @@ public final class RoutinePanel {
     private void row(String prefix,JSONObject o){card.addView(text(prefix+"  "+o.optString("time")+"  "+o.optString("title")+"  · "+label(o),13,Color.DKGRAY));}
     private void render(){
         if(!day.equals(date(new Date()))){day=date(new Date());selected=-1;}
-        load();card.removeAllViews();
+        load();card.removeAllViews(); liveTime=null;
         int completed=0;for(JSONObject o:list)if("DONE".equals(o.optString("status")))completed++;
-        TextView title=text("Daily tasks  ·  "+completed+"/"+list.size()+" done",18,TEAL);title.setTypeface(null,Typeface.BOLD);card.addView(title);
+        TextView title=text("Daily tasks  ·  "+completed+"/"+list.size()+" done",18,TEAL);title.setTypeface(null,Typeface.BOLD);card.addView(title); liveTime=text("Updated "+fmt(new Date(),"HH:mm"),11,Color.GRAY);card.addView(liveTime);
         if(list.isEmpty()){card.addView(text("No tasks scheduled today",14,Color.DKGRAY));}
         else{
             int p=selected<0?automatic():Math.min(selected,list.size()-1);
@@ -86,7 +89,7 @@ public final class RoutinePanel {
             if(p+1<list.size())row("Next",list.get(p+1));
             LinearLayout nav=new LinearLayout(host);Button prev=button("Previous",()->{selected=p-1;render();});prev.setEnabled(p>0);Button next=button("Next",()->{selected=p+1;render();});next.setEnabled(p+1<list.size());nav.addView(prev,new LinearLayout.LayoutParams(0,-2,1));nav.addView(next,new LinearLayout.LayoutParams(0,-2,1));card.addView(nav);
         }
-        LinearLayout actions=new LinearLayout(host);actions.addView(button("Task options",()->manage()),new LinearLayout.LayoutParams(0,-2,1));actions.addView(button("Reports",()->reports()),new LinearLayout.LayoutParams(0,-2,1));card.addView(actions);
+        LinearLayout actions=new LinearLayout(host);actions.addView(button("Task options",()->manage()),new LinearLayout.LayoutParams(0,-2,1));actions.addView(button("Reports",()->reports()),new LinearLayout.LayoutParams(0,-2,1));card.addView(actions);card.addView(button("Local diagnostics",()->OfflineDiagnostics.show(host)));
     }
     private void mark(JSONObject item,String status){
         JSONArray a=array("day:"+day);
