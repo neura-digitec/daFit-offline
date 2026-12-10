@@ -21,6 +21,7 @@ public final class RoutinePanel {
     private final SharedPreferences prefs;
     private final LinearLayout card;
     private String day;
+    private final boolean medicineOnly;
     private int selected = -1;
     private ArrayList<JSONObject> list = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -28,12 +29,15 @@ public final class RoutinePanel {
     private final Runnable refresh = new Runnable() {
         public void run() { if (!card.isAttachedToWindow()) return; String minute=now().substring(0,16); if (!minute.equals(lastRefresh)) { lastRefresh=minute; updateTimeLabel(); } handler.postDelayed(this, 30000); }
     };
-    public RoutinePanel(Activity host) {
+    public RoutinePanel(Activity host) { this(host,false); }
+    public RoutinePanel(Activity host, boolean medicineOnly) {
+        this.medicineOnly=medicineOnly;
         this.host=host; OfflineDiagnostics.install(host); prefs=host.getSharedPreferences("neura_offline_routines_v1",0);
         card=new LinearLayout(host); card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12),dp(12),dp(12),dp(12));
         card.setBackground(bg(Color.WHITE,14));
         day=date(new Date());
+        SeedImport.ensure(host,prefs);
         card.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             public void onViewAttachedToWindow(View v){handler.removeCallbacks(refresh);handler.post(refresh);}
             public void onViewDetachedFromWindow(View v){handler.removeCallbacks(refresh);}
@@ -63,12 +67,13 @@ public final class RoutinePanel {
         if(day.equals(date(new Date()))){
             for(int i=0;i<templates.length();i++){
                 JSONObject t=templates.optJSONObject(i);
+                if(t.has("onlyDate")&&!day.equals(t.optString("onlyDate")))continue;
                 if(t.optBoolean("archived") || (t.optInt("days")&(1<<weekday(day)))==0 || existing.contains(t.optString("id")))continue;
                 JSONObject o=cloneObj(t);put(o,"template",t.optString("id"));put(o,"id",id());put(o,"day",day);put(o,"status","PENDING");a.put(o);changed=true;
             }
             if(changed)store(key,a);
         }
-        list.clear();for(int i=0;i<a.length();i++)list.add(a.optJSONObject(i));
+        list.clear();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i); if(o!=null&&(!medicineOnly||"Tablet".equals(o.optString("category"))))list.add(o);}
         Collections.sort(list,(a1,b)->{int c=a1.optString("time").compareTo(b.optString("time"));return c==0?a1.optString("id").compareTo(b.optString("id")):c;});
     }
     private String label(JSONObject o){String s=o.optString("status","PENDING");if(!s.equals("PENDING"))return s.replace('_',' ');int cmp=(day+" "+o.optString("time")).compareTo(now().substring(0,16));return cmp<0?"OVERDUE":cmp==0?"CURRENT":"UPCOMING";}
@@ -80,7 +85,7 @@ public final class RoutinePanel {
         if(!day.equals(date(new Date()))){day=date(new Date());selected=-1;}
         load();lastAuto=automatic();card.removeAllViews(); liveTime=null;
         int completed=0;for(JSONObject o:list)if("DONE".equals(o.optString("status")))completed++;
-        TextView title=text("Daily tasks  ·  "+completed+"/"+list.size()+" done",18,TEAL);title.setTypeface(null,Typeface.BOLD);card.addView(title); liveTime=text("Updated "+fmt(new Date(),"HH:mm"),11,Color.GRAY);card.addView(liveTime);
+        TextView title=text((medicineOnly?"Medicines":"Daily tasks")+"  ·  "+completed+"/"+list.size()+" done",18,TEAL);title.setTypeface(null,Typeface.BOLD);card.addView(title); liveTime=text("Updated "+fmt(new Date(),"HH:mm"),11,Color.GRAY);card.addView(liveTime);
         if(list.isEmpty()){card.addView(text("No tasks scheduled today",14,Color.DKGRAY));}
         else{
             int p=selected<0?automatic():Math.min(selected,list.size()-1);
@@ -90,7 +95,7 @@ public final class RoutinePanel {
             if(p+1<list.size())row("Next",list.get(p+1));
             LinearLayout nav=new LinearLayout(host);Button prev=button("Previous",()->{selected=p-1;render();});prev.setEnabled(p>0);Button next=button("Next",()->{selected=p+1;render();});next.setEnabled(p+1<list.size());nav.addView(prev,new LinearLayout.LayoutParams(0,-2,1));nav.addView(next,new LinearLayout.LayoutParams(0,-2,1));card.addView(nav);
         }
-        LinearLayout actions=new LinearLayout(host);actions.addView(button("Task options",()->manage()),new LinearLayout.LayoutParams(0,-2,1));actions.addView(button("Reports",()->reports()),new LinearLayout.LayoutParams(0,-2,1));card.addView(actions);card.addView(button("Local diagnostics",()->OfflineDiagnostics.show(host)));
+        LinearLayout actions=new LinearLayout(host);actions.addView(button("Task options",()->manage()),new LinearLayout.LayoutParams(0,-2,1));actions.addView(button("Reports",()->reports()),new LinearLayout.LayoutParams(0,-2,1));card.addView(actions); card.addView(button(medicineOnly?"+ Add medicine":"+ Add task",()->edit(null,medicineOnly?"Tablet":"Routine"))); card.addView(button("All scheduled "+(medicineOnly?"medicines":"tasks"),()->showTimeline())); if(medicineOnly)card.addView(button("Original watch pill reminders",()->{try{host.startActivity(new Intent().setClassName(host,"com.crrepa.band.my.device.pillreminder.PillReminderActivity"));}catch(Exception e){Toast.makeText(host,"Watch reminder unavailable",Toast.LENGTH_SHORT).show();}})); card.addView(button("Local diagnostics",()->OfflineDiagnostics.show(host)));
     }
     private void mark(JSONObject item,String status){
         JSONArray a=array("day:"+day);
@@ -102,27 +107,32 @@ public final class RoutinePanel {
     }
     private void manage(){
         JSONArray a=array("templates");ArrayList<JSONObject> active=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();
-        labels.add("Add routine / water / tablet");
-        for(int i=0;i<a.length();i++){JSONObject t=a.optJSONObject(i);if(!t.optBoolean("archived")){active.add(t);labels.add(t.optString("time")+"  "+t.optString("title")+" ("+t.optString("category")+")");}}
-        new AlertDialog.Builder(host).setTitle("Manage weekly schedule").setItems(labels.toArray(new String[0]),(d,i)->{if(i==0)edit(null);else{JSONObject t=active.get(i-1);new AlertDialog.Builder(host).setTitle(t.optString("title")).setItems(new String[]{"Edit future schedule","Archive future schedule"},(di,k)->{if(k==0)edit(t);else{put(t,"archived",true);saveTemplate(t);render();}}).show();}}).setNegativeButton("Close",null).show();
+        labels.add(medicineOnly?"Add medicine":"Add routine / water / tablet");
+        for(int i=0;i<a.length();i++){JSONObject t=a.optJSONObject(i);if(!t.optBoolean("archived")&&(!medicineOnly||"Tablet".equals(t.optString("category")))){active.add(t);labels.add(t.optString("time")+"  "+t.optString("title")+" ("+t.optString("category")+")");}}
+        new AlertDialog.Builder(host).setTitle("Manage weekly schedule").setItems(labels.toArray(new String[0]),(d,i)->{if(i==0)edit(null,medicineOnly?"Tablet":"Routine");else{JSONObject t=active.get(i-1);new AlertDialog.Builder(host).setTitle(t.optString("title")).setItems(new String[]{"Edit future schedule","Archive future schedule"},(di,k)->{if(k==0)edit(t);else{put(t,"archived",true);saveTemplate(t);render();}}).show();}}).setNegativeButton("Close",null).show();
     }
     private void saveTemplate(JSONObject t){
         JSONArray old=array("templates"),next=new JSONArray();boolean found=false;
         for(int i=0;i<old.length();i++){JSONObject j=old.optJSONObject(i);if(j.optString("id").equals(t.optString("id"))){next.put(t);found=true;}else next.put(j);}if(!found)next.put(t);store("templates",next);
     }
-    private void edit(JSONObject initial){
+    private void edit(JSONObject initial){edit(initial,"Routine");}
+    private void edit(JSONObject initial,String defaultType){
         LinearLayout l=new LinearLayout(host);l.setOrientation(1);l.setPadding(dp(18),dp(10),dp(18),dp(10));
         EditText title=new EditText(host);title.setHint("Task or medicine name");EditText time=new EditText(host);time.setHint("Time (HH:mm, 24 hour)");EditText detail=new EditText(host);detail.setHint("Dose / water ml / notes");
-        Spinner type=new Spinner(host);String[] types={"Routine","Water","Tablet"};type.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_spinner_dropdown_item,types));
-        l.addView(title);l.addView(time);l.addView(type);l.addView(detail);
+        Spinner type=new Spinner(host);String[] types={"Routine","Water","Tablet","Exercise","Walk","Food","Juice"};type.setAdapter(new ArrayAdapter<String>(host,android.R.layout.simple_spinner_dropdown_item,types));
+        type.setSelection(Math.max(0,Arrays.asList(types).indexOf(defaultType))); l.addView(title);l.addView(time);l.addView(type);l.addView(detail); CheckBox once=new CheckBox(host);once.setText("Today only");l.addView(once);
         CheckBox[] days=new CheckBox[7];String[] names={"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
         for(int i=0;i<7;i++){days[i]=new CheckBox(host);days[i].setText(names[i]);days[i].setChecked(initial==null||(initial.optInt("days")&(1<<i))!=0);l.addView(days[i]);}
-        if(initial!=null){title.setText(initial.optString("title"));time.setText(initial.optString("time"));detail.setText(initial.optString("detail"));type.setSelection(Math.max(0,Arrays.asList(types).indexOf(initial.optString("category"))));}
+        if(initial!=null){once.setChecked(initial.has("onlyDate"));title.setText(initial.optString("title"));time.setText(initial.optString("time"));detail.setText(initial.optString("detail"));type.setSelection(Math.max(0,Arrays.asList(types).indexOf(initial.optString("category"))));}
         ScrollView sc=new ScrollView(host);sc.addView(l);AlertDialog dialog=new AlertDialog.Builder(host).setTitle("Schedule").setView(sc).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
         dialog.setOnShowListener(v->dialog.getButton(-1).setOnClickListener(w->{String name=title.getText().toString().trim(),tm=time.getText().toString().trim();int mask=0;for(int i=0;i<7;i++)if(days[i].isChecked())mask|=1<<i;
-            if(name.isEmpty()||!tm.matches("([01][0-9]|2[0-3]):[0-5][0-9]")||mask==0){Toast.makeText(host,"Enter a name, valid time and at least one day",Toast.LENGTH_LONG).show();return;}
-            JSONObject t=initial==null?new JSONObject():cloneObj(initial);if(initial==null)put(t,"id",id());put(t,"title",name);put(t,"time",tm);put(t,"category",types[type.getSelectedItemPosition()]);put(t,"detail",detail.getText().toString());put(t,"days",mask);saveTemplate(t);selected=-1;dialog.dismiss();render();
+            if(name.isEmpty()||!tm.matches("([01][0-9]|2[0-3]):[0-5][0-9]")||(!once.isChecked()&&mask==0)){Toast.makeText(host,"Enter a name, valid time and at least one day",Toast.LENGTH_LONG).show();return;}
+            JSONObject t=initial==null?new JSONObject():cloneObj(initial);if(initial==null)put(t,"id",id());put(t,"title",name);put(t,"time",tm);put(t,"category",types[type.getSelectedItemPosition()]);put(t,"detail",detail.getText().toString());put(t,"days",once.isChecked()?127:mask);if(once.isChecked())put(t,"onlyDate",day);else t.remove("onlyDate");saveTemplate(t);selected=-1;dialog.dismiss();render();
         }));dialog.show();
+    }
+    private void showTimeline(){
+        String[] labels=new String[list.size()];for(int i=0;i<list.size();i++){JSONObject o=list.get(i);labels[i]=o.optString("time")+"  "+o.optString("title")+"  · "+label(o);}
+        new AlertDialog.Builder(host).setTitle("Today's schedule").setItems(labels,(d,i)->{selected=i;render();}).setNegativeButton("Close",null).show();
     }
     private void reports(){
         EditText month=new EditText(host);month.setText(fmt(new Date(),"yyyy-MM"));
