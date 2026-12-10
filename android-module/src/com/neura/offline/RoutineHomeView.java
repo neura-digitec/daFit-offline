@@ -35,7 +35,7 @@ public final class RoutineHomeView extends LinearLayout implements SharedPrefere
         forward=chip("›",0xffedf4f4,DARK,()->{selected=Math.min(rows.size()-1,position+1);update();});
         for(TextView t:new TextView[]{back,done,notDone,forward}){LayoutParams lp=new LayoutParams(0,dp(38),t==back||t==forward?1:2);lp.setMargins(dp(2),dp(4),dp(2),dp(4));actions.addView(t,lp);}card.addView(actions);
         next=label("",12,MUTED,false);next.setOnClickListener(v->open("Tasks"));card.addView(next);
-        LinearLayout links=new LinearLayout(c);for(String s:new String[]{"Medicines","Water","History"}){TextView b=chip(s,0xfff3f8f8,TEAL,()->open(s.equals("History")?"Tasks":s));LayoutParams lp=new LayoutParams(0,dp(32),1);lp.setMargins(dp(2),dp(5),dp(2),0);links.addView(b,lp);}card.addView(links);
+        LinearLayout links=new LinearLayout(c);for(String s:new String[]{"Medicines","Water","Tomorrow"}){TextView b=chip(s,0xfff3f8f8,TEAL,()->open(s));LayoutParams lp=new LayoutParams(0,dp(32),1);lp.setMargins(dp(2),dp(5),dp(2),0);links.addView(b,lp);}card.addView(links);
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable bg(int c,int r){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(r));return d;}
@@ -43,7 +43,7 @@ public final class RoutineHomeView extends LinearLayout implements SharedPrefere
     private TextView chip(String s,int bg,int fg,Runnable r){TextView v=label(s,13,fg,true);v.setGravity(Gravity.CENTER);v.setBackground(bg(bg,9));v.setOnClickListener(w->r.run());return v;}
     private void open(String filter){Intent i=new Intent(getContext(),RoutineHubActivity.class);i.putExtra("filter",filter);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);getContext().startActivity(i);}
     private void mark(String status){if(position>=0&&position<rows.size()){RoutineStore.mark(getContext(),rows.get(position).optString("id"),status);update();}}
-    private String line(String name,JSONObject o){return name+" · "+o.optString("time")+"  "+o.optString("title")+"  · "+RoutineStore.status(o);}
+    private String line(String name,JSONObject o){return name+" · "+TaskVisuals.time(o)+"  "+TaskVisuals.title(o)+"  · "+RoutineStore.status(o);}
     private void update(){
         if(!lastDay.equals(RoutineStore.date())){lastDay=RoutineStore.date();selected=-1;}
         rows=RoutineStore.today(getContext());String time=RoutineStore.fmt(new Date(),"HH:mm");position=-1;int n=0;
