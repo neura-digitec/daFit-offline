@@ -1,0 +1,9 @@
+inputs/
+*.apk
+*.xapk
+*.jks
+*.keystore
+*.zip
+build/
+.gradle/
+local.properties
