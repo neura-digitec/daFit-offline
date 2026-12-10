@@ -17,10 +17,21 @@ public final class TaskVisuals {
     public static String category(JSONObject o){String k=kind(o);return k.equals("Tablet")?"Medicine":k.equals("Other")?"Task":k;}
     public static String title(JSONObject o){return symbol(o)+" "+o.optString("title");}
     public static String time(JSONObject o){try{return new SimpleDateFormat("h:mm a",Locale.US).format(new SimpleDateFormat("HH:mm",Locale.US).parse(o.optString("time")));}catch(Exception e){return o.optString("time");}}
+    // Firmware receives plain text; category artwork is handled separately.
+    public static String plain(String s){
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<s.length();){int cp=s.codePointAt(i);i+=Character.charCount(cp);
+            if(cp>=0x1f000&&cp<=0x1faff||cp>=0x2600&&cp<=0x27bf||cp==0xfe0f||cp==0xfe0e||cp==0x200d||cp==0x20e3)continue;
+            if(cp=='\n'||cp=='\r'||cp=='\t')out.append(' ');else if(!Character.isISOControl(cp))out.appendCodePoint(cp);
+        }return out.toString().trim().replaceAll(" +"," ");
+    }
+    public static String watchTitle(JSONObject o){return plain(category(o)).toUpperCase(Locale.ROOT);}
+    public static String watchBody(JSONObject o,boolean early){
+        String title=plain(o.optString("title")),detail=plain(o.optString("detail"));
+        return (early?"Upcoming - ":"")+title+" | "+time(o)+(detail.isEmpty()?"":" | "+detail);
+    }
     public static String watchText(JSONObject o,boolean early){
-        String name=category(o)+" "+symbol(o)+" "+o.optString("title").replace(':',' ');
-        String details=(early?"Upcoming · ":"")+time(o)+" "+o.optString("detail").replace('\n',' ');
-        return utf8(name,82)+":"+utf8(details,110);
+        return utf8(watchTitle(o),82)+":"+utf8(watchBody(o,early),110);
     }
     static String utf8(String s,int max){StringBuilder b=new StringBuilder();int bytes=0;for(int i=0;i<s.length();){int cp=s.codePointAt(i);String v=new String(Character.toChars(cp));int n=v.getBytes(StandardCharsets.UTF_8).length;if(bytes+n>max)break;b.append(v);bytes+=n;i+=Character.charCount(cp);}return b.toString();}
     public static Icon icon(JSONObject o){Bitmap b=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.WHITE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(5);p.setStyle(Paint.Style.STROKE);
