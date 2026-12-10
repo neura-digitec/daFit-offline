@@ -34,7 +34,8 @@ public final class TaskVisuals {
         return utf8(watchTitle(o),82)+":"+utf8(watchBody(o,early),110);
     }
     static String utf8(String s,int max){StringBuilder b=new StringBuilder();int bytes=0;for(int i=0;i<s.length();){int cp=s.codePointAt(i);String v=new String(Character.toChars(cp));int n=v.getBytes(StandardCharsets.UTF_8).length;if(bytes+n>max)break;b.append(v);bytes+=n;i+=Character.charCount(cp);}return b.toString();}
-    public static Icon icon(JSONObject o){Bitmap b=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.WHITE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(5);p.setStyle(Paint.Style.STROKE);
+    public static Icon icon(JSONObject o){return Icon.createWithBitmap(bitmap(o));}
+    public static Bitmap bitmap(JSONObject o){Bitmap b=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.WHITE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(5);p.setStyle(Paint.Style.STROKE);
         switch(kind(o)){
         case "Water":Path drop=new Path();drop.moveTo(32,5);drop.cubicTo(25,17,10,32,12,43);drop.cubicTo(14,63,50,63,52,43);drop.cubicTo(54,32,39,17,32,5);drop.close();p.setStyle(Paint.Style.FILL);c.drawPath(drop,p);break;
         case "Tablet":c.save();c.rotate(-42,32,32);c.drawRoundRect(19,6,45,58,13,13,p);c.drawLine(20,32,44,32,p);c.restore();break;
@@ -46,5 +47,5 @@ public final class TaskVisuals {
         case "Wake":c.drawCircle(32,32,13,p);for(int k=0;k<8;k++){double a=k*Math.PI/4;c.drawLine(32+20*(float)Math.cos(a),32+20*(float)Math.sin(a),32+28*(float)Math.cos(a),32+28*(float)Math.sin(a),p);}break;
         case "Preview":c.drawRoundRect(7,12,57,57,5,5,p);c.drawLine(8,25,56,25,p);c.drawLine(20,5,20,19,p);c.drawLine(44,5,44,19,p);break;
         default:c.drawRoundRect(9,7,55,57,5,5,p);c.drawLine(19,32,28,42,p);c.drawLine(28,42,46,22,p);
-        }return Icon.createWithBitmap(b);}
+        }return b;}
 }
