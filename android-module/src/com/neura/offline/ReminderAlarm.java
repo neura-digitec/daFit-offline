@@ -18,7 +18,7 @@ public final class ReminderAlarm extends BroadcastReceiver {
         return PendingIntent.getBroadcast(c,0,i,flags|PendingIntent.FLAG_IMMUTABLE);
     }
     static long target(JSONObject o){try{SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US);f.setLenient(false);return f.parse(o.optString("day")+" "+o.optString("time")).getTime();}catch(Exception e){return Long.MAX_VALUE;}}
-    static int repeat(JSONObject o){return Math.max(1,Math.min(1440,o.optInt("repeat",2)));}
+    static int repeat(JSONObject o){return "Water".equals(o.optString("category"))?2:Math.max(1,Math.min(1440,o.optInt("repeat",2)));}
     static int advance(JSONObject o){if("Water".equals(o.optString("category")))return 0;return Math.max(0,Math.min(60,o.optInt("advance",4)));}
     private static void arm(Context c,long when,PendingIntent pi){
         AlarmManager am=alarms(c);if(am==null||pi==null)return;
@@ -105,7 +105,7 @@ public final class ReminderAlarm extends BroadcastReceiver {
         if(Intent.ACTION_BOOT_COMPLETED.equals(action)||Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)||Intent.ACTION_TIME_CHANGED.equals(action)||Intent.ACTION_TIMEZONE_CHANGED.equals(action)||"android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED".equals(action)){
             schedule(c);return;
         }
-        if(DAILY.equals(action)){schedule(c);return;}
+        if(DAILY.equals(action)){schedule(c);final PendingResult pending=goAsync();MonthlyArchive.maybe(c,()->pending.finish());return;}
         if(PREVIEW.equals(action)){tomorrowPreview(c);schedulePreview(c);return;}
         if(id==null)return;
         if(DONE.equals(action)||NOT_DONE.equals(action)){RoutineStore.mark(c,id,DONE.equals(action)?"DONE":"NOT_DONE");return;}
