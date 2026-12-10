@@ -3,7 +3,8 @@ import android.content.*;
 import org.json.JSONObject;
 import java.lang.reflect.*;
 public final class WatchReminder {
-    public static boolean send(Context c, JSONObject o){
+    public static boolean send(Context c, JSONObject o){return send(c,o,false);}
+    public static boolean send(Context c, JSONObject o, boolean early){
         String result;
         try {
             Class<?> ek=Class.forName("com.android.mltcode.paycertificationapi.EK");
@@ -15,8 +16,7 @@ public final class WatchReminder {
             int type=types.getField("MESSAGE_OTHER").getInt(null);
             Class<?> api=Class.forName("com.android.mltcode.paycertificationapi.aD");
             Object service=api.getMethod("getInstance").invoke(null);
-            String text=o.optString("time")+" "+o.optString("title");
-            String detail=o.optString("detail");if(!detail.isEmpty())text+="\n"+detail;
+            String text=TaskVisuals.watchText(o,early);
             boolean queued=Boolean.TRUE.equals(api.getMethod("sendMessage",String.class,int.class).invoke(service,text,type));
             result=queued?"Queued to existing BLE connection (delivery not confirmed)":"BLE queue rejected message";
             save(c,result);return queued;
