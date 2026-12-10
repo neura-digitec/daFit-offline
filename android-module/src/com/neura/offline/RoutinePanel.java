@@ -53,7 +53,8 @@ public final class RoutinePanel {
     private JSONObject cloneObj(JSONObject j){try{return new JSONObject(j.toString());}catch(Exception e){throw new IllegalStateException(e);}}
     private int weekday(String d){try{Calendar c=Calendar.getInstance();c.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(d));return (c.get(Calendar.DAY_OF_WEEK)+5)%7;}catch(Exception e){throw new IllegalArgumentException(e);}}
     private TextView liveTime;
-    private void updateTimeLabel(){ if(!day.equals(date(new Date()))){day=date(new Date());selected=-1;render();return;} if(liveTime!=null)liveTime.setText("Updated "+fmt(new Date(),"HH:mm")); }
+    private int lastAuto = -1;
+    private void updateTimeLabel(){ if(!day.equals(date(new Date()))){day=date(new Date());selected=-1;render();return;} if(selected<0&&automatic()!=lastAuto){render();return;} if(liveTime!=null)liveTime.setText("Updated "+fmt(new Date(),"HH:mm")); }
     private void load(){
         String key="day:"+day;
         JSONArray a=array(key), templates=array("templates"); boolean changed=false;
@@ -77,7 +78,7 @@ public final class RoutinePanel {
     private void row(String prefix,JSONObject o){card.addView(text(prefix+"  "+o.optString("time")+"  "+o.optString("title")+"  · "+label(o),13,Color.DKGRAY));}
     private void render(){
         if(!day.equals(date(new Date()))){day=date(new Date());selected=-1;}
-        load();card.removeAllViews(); liveTime=null;
+        load();lastAuto=automatic();card.removeAllViews(); liveTime=null;
         int completed=0;for(JSONObject o:list)if("DONE".equals(o.optString("status")))completed++;
         TextView title=text("Daily tasks  ·  "+completed+"/"+list.size()+" done",18,TEAL);title.setTypeface(null,Typeface.BOLD);card.addView(title); liveTime=text("Updated "+fmt(new Date(),"HH:mm"),11,Color.GRAY);card.addView(liveTime);
         if(list.isEmpty()){card.addView(text("No tasks scheduled today",14,Color.DKGRAY));}
