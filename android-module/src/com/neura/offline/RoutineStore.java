@@ -15,9 +15,9 @@ public final class RoutineStore {
     public static void write(Context c,String k,JSONArray a){if(!prefs(c).edit().putString(k,a.toString()).commit())throw new IllegalStateException("Local storage failed");}
     public static JSONObject copy(JSONObject j){try{return new JSONObject(j.toString());}catch(Exception e){throw new IllegalStateException(e);}}
     public static int weekday(String d){try{Calendar c=Calendar.getInstance();c.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(d));return (c.get(Calendar.DAY_OF_WEEK)+5)%7;}catch(Exception e){throw new IllegalArgumentException(e);}}
-    public static String status(JSONObject o){String s=o.optString("status","PENDING");if(!s.equals("PENDING"))return s.replace('_',' ');return (o.optString("day")+" "+o.optString("time")).compareTo(now().substring(0,16))<0?"OVERDUE":"UPCOMING";}
+    public static String status(JSONObject o){String s=o.optString("status","PENDING");if(!s.equals("PENDING"))return s.replace('_',' ');if(o.optString("day").compareTo(date())<0)return "UNRECORDED";return (o.optString("day")+" "+o.optString("time")).compareTo(now().substring(0,16))<0?"OVERDUE":"UPCOMING";}
     public static synchronized void seed(Context c){
-        if(prefs(c).getBoolean("arogya_seed_v03",false))return;
+        if(prefs(c).getBoolean("arogya_seed_v03",false)){migrateV05(c);return;}
         JSONArray old=read(c,"templates");if(old.length()==0){
             String[][] rows={
               {"04:00","Other","Wake + personal reading",""},
@@ -48,29 +48,61 @@ public final class RoutineStore {
                     if(i==12)detail="Rice (cooked 150 g) + "+(d==6?"Protein (2) if needed, else ":"")+dal[d]+" dal (100 g) + "+veg[d]+" sabzi (100 g) + cucumber salad (100 g)";
                     if(i==17)detail=d>=5?"Sprouts (50 g) / roasted chana (30 g)":"Roasted chana (30 g) OR sprouts (50 g)";
                     if(i==21)detail="2 chapati (atta 60 g) + "+(d==1?"Protein (2) if needed, else ":"")+dal[d]+" dal (50 g) + "+veg[d]+" sabzi (100 g) + milk OR buttermilk (200 ml — his choice)";
-                    put(t,"id","arogya-seed-"+i+(rotates?"-"+d:""));put(t,"title",r[2]);put(t,"time",r[0]);put(t,"category",r[1]);put(t,"detail",detail);put(t,"days",rotates?1<<d:i==6?31:i==19?96:127);put(t,"remind",i!=6);put(t,"repeat","Water".equals(r[1])?2:4);old.put(t);
+                    put(t,"id","arogya-seed-"+i+(rotates?"-"+d:""));put(t,"title",r[2]);put(t,"time",r[0]);put(t,"category",r[1]);put(t,"detail",detail);put(t,"days",rotates?1<<d:i==6?31:i==19?96:127);put(t,"remind",i!=6);put(t,"repeat",2);put(t,"advance","Water".equals(r[1])?0:4);old.put(t);
                 }
             }
             write(c,"templates",old);
         }
-        SharedPreferences.Editor edit=prefs(c).edit().putBoolean("arogya_seed_v03",true);if(!prefs(c).contains("reminders_enabled"))edit.putBoolean("reminders_enabled",true).putLong("reminders_since",System.currentTimeMillis());edit.commit();
+        SharedPreferences.Editor edit=prefs(c).edit().putBoolean("arogya_seed_v03",true);if(!prefs(c).contains("reminders_enabled"))edit.putBoolean("reminders_enabled",true).putLong("reminders_since",System.currentTimeMillis());edit.commit();migrateV05(c);
     }
-    public static synchronized ArrayList<JSONObject> today(Context c){return forDate(c,date());}
+    private static void migrateV05(Context c){
+        SharedPreferences p=prefs(c);if(p.getBoolean("v05_repeat_migration",false))return;
+        JSONArray templates=read(c,"templates");SharedPreferences.Editor e=p.edit();
+        for(int i=0;i<templates.length();i++){JSONObject t=templates.optJSONObject(i);if(t==null)continue;put(t,"repeat",2);put(t,"advance","Water".equals(t.optString("category"))?0:4);}
+        e.putString("templates",templates.toString());
+        String key="day:"+date();JSONArray rows=read(c,key);
+        for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o!=null&&"PENDING".equals(o.optString("status","PENDING"))){put(o,"repeat",2);put(o,"advance","Water".equals(o.optString("category"))?0:4);}}
+        if(rows.length()>0)e.putString(key,rows.toString());
+        // Preserve existing historical records. Start reliable calendar snapshots at migration, not guessed past dates.
+        e.putBoolean("v05_repeat_migration",true).putString("snapshot_through",date()).commit();
+    }
+    public static synchronized ArrayList<JSONObject> planned(Context c,String day){
+        seed(c);ArrayList<JSONObject> rows=new ArrayList<>();JSONArray ts=read(c,"templates");
+        for(int i=0;i<ts.length();i++){JSONObject t=ts.optJSONObject(i);if(t==null||t.optBoolean("archived"))continue;String one=t.optString("one_date");if(one.isEmpty()?(t.optInt("days")&(1<<weekday(day)))==0:!one.equals(day))continue;
+            JSONObject o=copy(t);put(o,"day",day);put(o,"status","PENDING");rows.add(o);}
+        Collections.sort(rows,(a,b)->a.optString("time").compareTo(b.optString("time")));return rows;
+    }
+    public static synchronized ArrayList<JSONObject> today(Context c){
+        seed(c);String last=prefs(c).getString("snapshot_through",date()),today=date();
+        try{SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.US);Calendar cal=Calendar.getInstance();cal.setTime(f.parse(last));cal.add(Calendar.DAY_OF_YEAR,1);int n=0;
+            while(fmt(cal.getTime(),"yyyy-MM-dd").compareTo(today)<0&&n<3660){String d=fmt(cal.getTime(),"yyyy-MM-dd");snapshot(c,d);cal.add(Calendar.DAY_OF_YEAR,1);n++;}
+            if(fmt(cal.getTime(),"yyyy-MM-dd").compareTo(today)>=0)prefs(c).edit().putString("snapshot_through",today).commit();
+        }catch(Exception ignored){}
+        return forDate(c,today);
+    }
+    private static void snapshot(Context c,String day){
+        if(prefs(c).contains("day:"+day))return;
+        JSONArray rows=new JSONArray();for(JSONObject t:planned(c,day)){JSONObject o=occurrence(t,day);put(o,"status","PENDING");put(o,"coverage","Reconstructed from saved plan; no completion recorded");rows.put(o);}write(c,"day:"+day,rows);
+    }
+    private static JSONObject occurrence(JSONObject t,String day){
+        JSONObject o=copy(t);String detail=t.optString("detail");if("Tablet".equals(t.optString("category"))){String dose=t.optString("dose"),timing=t.optString("timing");detail=(dose.isEmpty()?"":dose+" · ")+(timing.isEmpty()?"":timing+" · ")+detail;}else if("Water".equals(t.optString("category"))&&!t.optString("quantity").isEmpty()){detail=t.optString("quantity")+" ml"+(detail.isEmpty()?"":" · "+detail);}
+        put(o,"detail",detail);put(o,"template",t.optString("id"));put(o,"id",UUID.randomUUID().toString());put(o,"day",day);put(o,"status","PENDING");return o;
+    }
     public static synchronized ArrayList<JSONObject> forDate(Context c,String day){
         seed(c);String key="day:"+day;JSONArray old=read(c,key),ts=read(c,"templates");
         HashMap<String,JSONObject> by=new HashMap<>();
         for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o!=null)by.put(o.optString("template"),o);}
         boolean changed=false;
-        if(day.equals(date()))for(int i=0;i<ts.length();i++){
-            JSONObject t=ts.optJSONObject(i);if(t==null||t.optBoolean("archived")||(t.optInt("days")&(1<<weekday(day)))==0)continue;
+        if(day.equals(date()))for(JSONObject t:planned(c,day)){
             if(by.containsKey(t.optString("id")))continue;
-            JSONObject o=copy(t);String detail=t.optString("detail");if("Tablet".equals(t.optString("category"))){String dose=t.optString("dose"),timing=t.optString("timing");detail=(dose.isEmpty()?"":dose+" · ")+(timing.isEmpty()?"":timing+" · ")+detail;}else if("Water".equals(t.optString("category"))&&!t.optString("quantity").isEmpty()){detail=t.optString("quantity")+" ml"+(detail.isEmpty()?"":" · "+detail);}put(o,"detail",detail);put(o,"template",t.optString("id"));put(o,"id",UUID.randomUUID().toString());put(o,"day",day);put(o,"status","PENDING");old.put(o);changed=true;
+            JSONObject o=occurrence(t,day);old.put(o);changed=true;
         }
         if(changed)write(c,key,old);
         ArrayList<JSONObject> result=new ArrayList<>();for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o!=null&&!o.optBoolean("cancelled"))result.add(o);}
         Collections.sort(result,(a,b)->{int v=a.optString("time").compareTo(b.optString("time"));return v==0?a.optString("id").compareTo(b.optString("id")):v;});return result;
     }
     public static synchronized void save(Context c,JSONObject t){
+        today(c); // Snapshot intervening days before changing the plan.
         JSONArray old=read(c,"templates"),next=new JSONArray();boolean found=false;
         for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o.optString("id").equals(t.optString("id"))){next.put(t);found=true;}else next.put(o);}
         if(!found)next.put(t);write(c,"templates",next);
@@ -80,12 +112,13 @@ public final class RoutineStore {
             if(o.optString("template").equals(t.optString("id"))&&o.optString("status","PENDING").equals("PENDING")&&(o.optString("day")+" "+o.optString("time")).compareTo(now().substring(0,16))>=0){ReminderAlarm.cancel(c,o.optString("id"));continue;}b.put(o);
         }write(c,key,b);today(c);ReminderAlarm.schedule(c);
     }
-    public static synchronized void mark(Context c,String id,String status){
+    public static synchronized void mark(Context c,String id,String status){mark(c,id,status,null);}
+    public static synchronized void mark(Context c,String id,String status,String completed){
         if(!Arrays.asList("PENDING","DONE","NOT_DONE").contains(status))return;
         String k=null;JSONArray a=null;int found=-1;TreeSet<String> keys=new TreeSet<>(prefs(c).getAll().keySet());for(String key:keys.descendingSet()){if(!key.startsWith("day:"))continue;JSONArray ar=read(c,key);for(int j=0;j<ar.length();j++){JSONObject o=ar.optJSONObject(j);if(o!=null&&o.optString("id").equals(id)){k=key;a=ar;found=j;break;}}if(found>=0)break;}if(found<0){ReminderAlarm.cancel(c,id);return;}
         {JSONObject o=a.optJSONObject(found);
-            put(o,"status",status);put(o,"recorded_at",now());put(o,"completed_at","DONE".equals(status)?now():"");
-            JSONArray h=o.optJSONArray("history");if(h==null)h=new JSONArray();JSONObject e=new JSONObject();put(e,"status",status);put(e,"recorded_at",now());h.put(e);put(o,"history",h);
+            put(o,"status",status);put(o,"recorded_at",now());put(o,"completed_at","DONE".equals(status)?(completed==null?now():completed):"");
+            JSONArray h=o.optJSONArray("history");if(h==null)h=new JSONArray();JSONObject e=new JSONObject();put(e,"status",status);put(e,"recorded_at",now());put(e,"completed_at",o.optString("completed_at"));h.put(e);put(o,"history",h);
         }write(c,k,a);ReminderAlarm.cancel(c,id);ReminderAlarm.schedule(c);
     }
 }
