@@ -16,6 +16,7 @@ public final class WatchReminder {
             int type=types.getField("MESSAGE_OTHER").getInt(null);
             Class<?> api=Class.forName("com.android.mltcode.paycertificationapi.aD");
             Object service=api.getMethod("getInstance").invoke(null);
+            if(WatchIcons.trySend(c,o,early,service)){save(c,"Custom category notification queued (watch display not confirmed)");return true;}
             String text=TaskVisuals.watchText(o,early);
             boolean queued=Boolean.TRUE.equals(api.getMethod("sendMessage",String.class,int.class).invoke(service,text,type));
             result=queued?"Queued to existing BLE connection (delivery not confirmed)":"BLE queue rejected message";
