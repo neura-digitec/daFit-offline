@@ -65,7 +65,7 @@ public final class RoutineReports {
     }
     private static String date(Date d){return new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(d);}
     private static String weekday(String d)throws Exception{return new SimpleDateFormat("EEEE",Locale.US).format(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(d));}
-    private static List<Sheet> gather(SharedPreferences prefs,String month)throws Exception{
+    private static List<Sheet> gather(Context context,SharedPreferences prefs,String month)throws Exception{
         Sheet summary=new Sheet("Summary",new String[]{"Item","Value"});
         Sheet daily=new Sheet("Daily Overview",new String[]{"Date","Day","Recorded occurrences","Done","Not Done","Pending"});
         Sheet tasks=new Sheet("Daily Tasks",HEAD), tablets=new Sheet("Tablets",HEAD), water=new Sheet("Water",HEAD);
@@ -91,8 +91,47 @@ public final class RoutineReports {
             daily.rows.add(new String[]{day,weekday(day),rows.isEmpty()?"No records":""+rows.size(),rows.isEmpty()?"":""+dd,rows.isEmpty()?"":""+nn,rows.isEmpty()?"":""+pp});
         }
         calendar.rows.addAll(grid.values());
-        summary.rows.add(new String[]{"Month",month});summary.rows.add(new String[]{"Recorded occurrences",""+total});summary.rows.add(new String[]{"Done",""+done});summary.rows.add(new String[]{"Not Done",""+not});summary.rows.add(new String[]{"Pending",""+pending});summary.rows.add(new String[]{"Coverage","Only routine occurrences materialized by the app; blank dates do not imply missed tasks."});summary.rows.add(new String[]{"Health measurements","Not exported by this experimental build."});
-        return Arrays.asList(summary,daily,tasks,tablets,water,calendar);
+        summary.rows.add(new String[]{"Month",month});summary.rows.add(new String[]{"Recorded occurrences",""+total});summary.rows.add(new String[]{"Done",""+done});summary.rows.add(new String[]{"Not Done",""+not});summary.rows.add(new String[]{"Pending",""+pending});summary.rows.add(new String[]{"Coverage","Only routine occurrences materialized by the app; blank dates do not imply missed tasks."});ArrayList<Sheet> all=new ArrayList<>(Arrays.asList(summary,daily,tasks,tablets,water,calendar));addHealth(context,month,summary,all);return all;
+    }
+    private static void addHealth(Context c,String month,Sheet summary,List<Sheet> all)throws Exception{
+        String[][] specs={
+          {"Steps","SPORT","DATE","STEPS","CALORY","DISTANCE","TIME","STEPS_CATEGORY","TIME_INTERVAL"},
+          {"Sleep","SLEEP","DATE","DEEP","SHALLOW","SOBER","REM","DETAIL","COMPLETION"},
+          {"Heart Rate Daily","HEART_RATE","DATE","AVERAGE","MIN_HEART_RATE","MAX_HEART_RATE","HEART_RATE"},
+          {"Heart Rate Readings","ONCE_HEART_RATE","DATE","HEART_RATE"},
+          {"SpO2 Readings","BLOOD_OXYGEN","DATE","BLOOD_OXYGEN"},
+          {"SpO2 Daily","TIMING_BLOOD_OXYGEN","DATE","AVERAGE","MIN","MAX","BLOOD_OXYGEN"},
+          {"Exercise","GPS_RUN","START_DATE","END_DATE","DISTANCE","CALORIE","STEP","HEART_RATE","TRAINING_SECONDS","TYPE","TRAINING_TYPE","MIN_HR","MAX_HR"},
+          {"Blood Pressure","BLOOD_PRESSURE","DATE","HR","SBP","DBP"},
+          {"HRV","HRV","DATE","HRV"},{"Stress","STRESS","DATE","STRESS"},{"Weight","WEIGHT","DATE","WEIGHT_KG","WEIGHT_LB"}
+        };
+        java.io.File f=c.getDatabasePath("crrepa-db");
+        android.database.sqlite.SQLiteDatabase db=null;
+        try{if(f.isFile())db=android.database.sqlite.SQLiteDatabase.openDatabase(f.getAbsolutePath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);}
+        catch(Exception e){summary.rows.add(new String[]{"Health database","Read-only open failed: "+e.getClass().getSimpleName()});}
+        Calendar cal=Calendar.getInstance();cal.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(month+"-01"));long start=cal.getTimeInMillis();cal.add(Calendar.MONTH,1);long end=cal.getTimeInMillis();
+        try{
+            for(String[] spec:specs){
+                String[] head=Arrays.copyOfRange(spec,2,spec.length);head[0]="Date / time (local)";
+                for(int i=1;i<head.length;i++)if(head[i].equals("END_DATE"))head[i]="End date / time (local)";
+                Sheet sheet=new Sheet(spec[0],head);all.add(sheet);
+                if(db==null){summary.rows.add(new String[]{spec[0],"No database available"});continue;}
+                String[] fields=Arrays.copyOfRange(spec,2,spec.length);
+                try(android.database.Cursor cursor=db.query(spec[1],fields,spec[2]+" >= ? AND "+spec[2]+" < ?",new String[]{""+start,""+end},null,null,spec[2]+" ASC")){
+                    while(cursor.moveToNext()){
+                        String[] row=new String[fields.length];
+                        for(int k=0;k<row.length;k++){
+                            if(cursor.isNull(k)){row[k]="";continue;}
+                            if(k==0||fields[k].equals("END_DATE"))row[k]=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.US).format(new Date(cursor.getLong(k)));
+                            else {String v=cursor.getString(k);row[k]=v==null?"":v.length()>32000?v.substring(0,31960)+" [truncated; raw series]":v;}
+                        }
+                        sheet.rows.add(row);
+                    }
+                    summary.rows.add(new String[]{spec[0],sheet.rows.size()==1?"No stored records":(sheet.rows.size()-1)+" stored records"});
+                }catch(Exception e){summary.rows.add(new String[]{spec[0],"Unavailable: "+e.getClass().getSimpleName()});}
+            }
+        }finally{if(db!=null)db.close();}
+        summary.rows.add(new String[]{"Health source","Da Fit local crrepa-db, read-only. Vendor units and stored sample series retained; not inferred or interpolated."});
     }
     private static void pdf(OutputStream out,List<Sheet> sheets,String month)throws IOException{
         PdfDocument doc=new PdfDocument();Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);int pageNo=1,y=0;PdfDocument.Page page=null;
@@ -102,7 +141,7 @@ public final class RoutineReports {
                 if(page!=null){doc.finishPage(page);page=null;}
                 page=doc.startPage(new PdfDocument.PageInfo.Builder(595,842,pageNo++).create());Canvas c=page.getCanvas();p.setColor(Color.rgb(0,125,117));p.setTextSize(19);c.drawText("Da Fit Offline | "+month,35,44,p);p.setTextSize(15);c.drawText(s.name,35,71,p);y=95;p.setColor(Color.BLACK);p.setTextSize(10);
                 for(int r=1;r<s.rows.size();r++){
-                    String line=android.text.TextUtils.join("  |  ",s.rows.get(r));String[] paragraphs=line.split("\\r?\\n",-1);
+                    String[] values=s.rows.get(r).clone();for(int j=0;j<values.length;j++)if(values[j].length()>180)values[j]=values[j].substring(0,160)+" … see Excel";String line=android.text.TextUtils.join("  |  ",values);String[] paragraphs=line.split("\\r?\\n",-1);
                     for(String par:paragraphs){
                         int from=0;do{
                             int count=p.breakText(par,from,par.length(),true,525,null);if(count<=0&&from<par.length())count=1;
@@ -124,7 +163,7 @@ public final class RoutineReports {
         File dir=c.getExternalFilesDir("reports");if(dir==null)dir=new File(c.getFilesDir(),"reports");if(!dir.exists()&&!dir.mkdirs())throw new IOException("Cannot create folder");File f=new File(dir,filename);try(OutputStream out=new FileOutputStream(f)){writer.write(out);}return f.getAbsolutePath();
     }
     public static String export(Context context,SharedPreferences prefs,String month)throws Exception{
-        List<Sheet> sheets=gather(prefs,month);
+        List<Sheet> sheets=gather(context,prefs,month);
         String a=save(context,"DaFit_Routine_"+month+".xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",out->xlsx(out,sheets));
         String b=save(context,"DaFit_Routine_"+month+".pdf","application/pdf",out->pdf(out,sheets,month));
         return a+"\n"+b;
