@@ -1,0 +1,36 @@
+name: Android native routine module
+on:
+  push:
+    paths:
+      - android-module/**
+      - .github/workflows/android-module.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and dex
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?Android SDK missing}"
+          platform="$(find "$sdk/platforms" -name android.jar | sort -V | tail -n 1)"
+          d8="$(find "$sdk/build-tools" -name d8 -type f | sort -V | tail -n 1)"
+          test -f "$platform"
+          test -x "$d8"
+          mkdir -p out/classes out/dex
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$platform" -d out/classes $(find android-module/src -name '*.java')
+          jar cf out/routine.jar -C out/classes .
+          "$d8" --min-api 23 --lib "$platform" --output out/dex out/routine.jar
+          test -s out/dex/classes.dex
+          sha256sum out/dex/classes.dex
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-routine-module-NOT-an-APK
+          path: |
+            out/routine.jar
+            out/dex/classes.dex
+          if-no-files-found: error
