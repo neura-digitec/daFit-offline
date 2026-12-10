@@ -1,0 +1,31 @@
+name: Packaging tool bundle
+on:
+  push:
+    paths:
+      - .github/workflows/packaging-tools.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect Android packaging tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p packaging/editor packaging/sdk
+          gh release download --repo REAndroid/APKEditor --pattern '*.jar' --dir packaging/editor
+          bt="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          base="$(dirname "$bt")"
+          cp "$base/zipalign" "$base/aapt2" packaging/sdk/
+          cp -L "$base/lib/apksigner.jar" packaging/sdk/
+          if [ -d "$base/lib64" ]; then cp -a "$base/lib64" packaging/sdk/; fi
+          java -jar packaging/sdk/apksigner.jar version
+          find packaging -type f
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-packaging-tools
+          path: packaging
+          if-no-files-found: error
