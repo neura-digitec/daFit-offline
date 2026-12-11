@@ -25,13 +25,37 @@ public final class TaskVisuals {
             if(cp=='\n'||cp=='\r'||cp=='\t')out.append(' ');else if(!Character.isISOControl(cp))out.appendCodePoint(cp);
         }return out.toString().trim().replaceAll(" +"," ");
     }
-    public static String watchTitle(JSONObject o){return plain(category(o)).toUpperCase(Locale.ROOT);}
-    public static String watchBody(JSONObject o,boolean early){
-        String title=plain(o.optString("title")),detail=plain(o.optString("detail"));
-        return (early?"Upcoming - ":"")+title+" | "+time(o)+(detail.isEmpty()?"":" | "+detail);
+    public static String watchTitle(JSONObject o){return watchTitle(o,"plain");}
+    public static String watchTitle(JSONObject o,String style){
+        String category=plain(category(o)).replace(':','-').toUpperCase(Locale.ROOT);
+        String prefix="";
+        if("emoji".equals(style))prefix=symbol(o);
+        else if("symbol".equals(style)){
+            switch(kind(o)){
+                case "Water":prefix="●";break;
+                case "Tablet":prefix="+";break;
+                case "Exercise":prefix="*";break;
+                case "Walk":prefix=">";break;
+                case "Food":prefix="=";break;
+                case "Juice":prefix="~";break;
+                case "Wake":prefix="^";break;
+                case "Sleep":prefix="-";break;
+                default:prefix="#";
+            }
+        }
+        return prefix.isEmpty()?category:prefix+" "+category;
     }
-    public static String watchText(JSONObject o,boolean early){
-        return utf8(watchTitle(o),82)+":"+utf8(watchBody(o,early),110);
+    // Keep exactly one colon on the legacy transport: the title/body separator.
+    // A dot in the time keeps both hours and minutes visible on simple firmware.
+    public static String watchBody(JSONObject o,boolean early){
+        String title=plain(o.optString("title")).replace(':','-');
+        String detail=plain(o.optString("detail")).replace(':','-');
+        String when=plain(time(o)).replace(':','.');
+        return (early?"Upcoming - ":"")+when+" | "+title+(detail.isEmpty()?"":" | "+detail);
+    }
+    public static String watchText(JSONObject o,boolean early){return watchText(o,early,"plain");}
+    public static String watchText(JSONObject o,boolean early,String style){
+        return utf8(watchTitle(o,style),82)+":"+utf8(watchBody(o,early),110);
     }
     static String utf8(String s,int max){StringBuilder b=new StringBuilder();int bytes=0;for(int i=0;i<s.length();){int cp=s.codePointAt(i);String v=new String(Character.toChars(cp));int n=v.getBytes(StandardCharsets.UTF_8).length;if(bytes+n>max)break;b.append(v);bytes+=n;i+=Character.charCount(cp);}return b.toString();}
     public static Icon icon(JSONObject o){return Icon.createWithBitmap(bitmap(o));}
