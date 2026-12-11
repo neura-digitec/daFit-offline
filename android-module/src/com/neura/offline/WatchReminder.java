@@ -5,6 +5,9 @@ import java.lang.reflect.*;
 public final class WatchReminder {
     public static boolean send(Context c, JSONObject o){return send(c,o,false);}
     public static boolean send(Context c, JSONObject o, boolean early){
+        if (RoutineStore.prefs(c).getBoolean("external_watch_mode",false)) {
+            save(c,"External watch mode: phone notification forwarding only; delivery not confirmed"); return false;
+        }
         String result;
         try {
             Class<?> ek=Class.forName("com.android.mltcode.paycertificationapi.EK");
