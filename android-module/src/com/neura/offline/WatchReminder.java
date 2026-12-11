@@ -17,9 +17,10 @@ public final class WatchReminder {
             Class<?> api=Class.forName("com.android.mltcode.paycertificationapi.aD");
             Object service=api.getMethod("getInstance").invoke(null);
             if(WatchIcons.trySend(c,o,early,service)){save(c,"Custom category notification queued (watch display not confirmed)");return true;}
-            String text=TaskVisuals.watchText(o,early);
+            String style=RoutineStore.prefs(c).getString("watch_text_style","plain");
+            String text=TaskVisuals.watchText(o,early,style);
             boolean queued=Boolean.TRUE.equals(api.getMethod("sendMessage",String.class,int.class).invoke(service,text,type));
-            result=queued?"Queued to existing BLE connection (delivery not confirmed)":"BLE queue rejected message";
+            result=queued?"Queued watch reminder ["+style+"] (delivery not confirmed)":"BLE queue rejected message";
             save(c,result);return queued;
         }catch(Exception e){save(c,"Watch reminder failed: "+e.getClass().getSimpleName());return false;}
     }
