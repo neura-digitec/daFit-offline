@@ -46,7 +46,7 @@ public final class ExternalHealth {
             ArrayList<String[]> pending=new ArrayList<>();
             do{
                 ReadRecordsRequestUsingFilters.Builder<T> b=new ReadRecordsRequestUsingFilters.Builder<>(type).setTimeRangeFilter(new TimeInstantRangeFilter.Builder().setStartTime(start).setEndTime(end).build()).setPageSize(500);
-                if(!"all".equals(source))b.addDataOrigins(new DataOrigin.Builder().setPackageName(source).build());
+                if(!"all".equals(source)&&!"phone".equals(source))b.addDataOrigins(new DataOrigin.Builder().setPackageName(source).build());
                 if(token!=-1)b.setPageToken(token);
                 CompletableFuture<ReadRecordsResponse<T>> future=new CompletableFuture<>();
                 manager.readRecords(b.build(),Runnable::run,new OutcomeReceiver<ReadRecordsResponse<T>,HealthConnectException>(){
@@ -56,11 +56,11 @@ public final class ExternalHealth {
                 ReadRecordsResponse<T> response=future.get(25,TimeUnit.SECONDS);
                 for(T r:response.getRecords()){
                     String origin=r.getMetadata().getDataOrigin().getPackageName(),id=r.getMetadata().getId();
-                    if(!"all".equals(source)&&!source.equals(origin))continue;
+                    if("phone".equals(source)){if(r.getMetadata().getDevice()==null||r.getMetadata().getDevice().getType()!=Device.DEVICE_TYPE_PHONE)continue;}else if(!"all".equals(source)&&!source.equals(origin))continue;
                     if(!ids.add(origin+"|"+id))continue;
                     Instant a=r instanceof IntervalRecord?((IntervalRecord)r).getStartTime():((InstantRecord)r).getTime();
                     Instant z=r instanceof IntervalRecord?((IntervalRecord)r).getEndTime():a;
-                    if(a.isBefore(start)||!a.isBefore(end)||z.isAfter(end))continue; // no invented prorated boundary values
+                    if(r instanceof IntervalRecord){if(!z.isAfter(start)||!a.isBefore(end))continue;}else if(a.isBefore(start)||!a.isBefore(end))continue; // keep overlapping sessions with original boundaries
                     if(r instanceof HeartRateRecord){
                         for(HeartRateRecord.HeartRateSample sample:((HeartRateRecord)r).getSamples())if(!sample.getTime().isBefore(start)&&sample.getTime().isBefore(end))pending.add(row(name,sample.getTime(),sample.getTime(),zone,origin,id,Long.toString(sample.getBeatsPerMinute()),"bpm"));
                     }else if(r instanceof SleepSessionRecord){
