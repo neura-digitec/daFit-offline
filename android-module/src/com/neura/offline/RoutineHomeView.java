@@ -16,7 +16,8 @@ public final class RoutineHomeView extends LinearLayout implements SharedPrefere
     private ArrayList<JSONObject> rows=new ArrayList<>();
     private String selectedId=null; private int position=-1; private String lastDay="", displayedId=null; private boolean displayedPending=false;
     private boolean queued=false;
-    private final Runnable tick=new Runnable(){public void run(){if(!isAttachedToWindow())return;update();handler.postDelayed(this,30000);}};
+    private TextView externalSummary; private boolean healthLoading=false; private long healthRefreshAt=0;
+    private final Runnable tick=new Runnable(){public void run(){if(!isAttachedToWindow())return;update();refreshExternal(false);handler.postDelayed(this,30000);}};
     public RoutineHomeView(Context c){this(c,null);}
     public RoutineHomeView(Context c,AttributeSet a){this(c,a,0);}
     public RoutineHomeView(Context c,AttributeSet a,int style){
@@ -36,6 +37,15 @@ public final class RoutineHomeView extends LinearLayout implements SharedPrefere
         for(TextView t:new TextView[]{back,done,notDone,forward}){LayoutParams lp=new LayoutParams(0,dp(38),t==back||t==forward?1:2);lp.setMargins(dp(2),dp(4),dp(2),dp(4));actions.addView(t,lp);}card.addView(actions);
         next=label("",12,MUTED,false);next.setOnClickListener(v->open("Tasks"));card.addView(next);
         LinearLayout links=new LinearLayout(c);for(String s:new String[]{"Medicines","Water","Tomorrow"}){TextView b=chip(s,0xfff3f8f8,TEAL,()->open(s));LayoutParams lp=new LayoutParams(0,dp(32),1);lp.setMargins(dp(2),dp(5),dp(2),0);links.addView(b,lp);}card.addView(links);
+        externalSummary=label("External health · tap to refresh",13,DARK,false);externalSummary.setOnClickListener(v->refreshExternal(true));externalSummary.setVisibility(GONE);card.addView(externalSummary);
+    }
+    private void refreshExternal(boolean force){
+        boolean enabled=RoutineStore.prefs(getContext()).getBoolean("external_watch_mode",false);
+        externalSummary.setVisibility(enabled?VISIBLE:GONE);
+        if(!enabled||healthLoading||(!force&&android.os.SystemClock.elapsedRealtime()-healthRefreshAt<900000&&healthRefreshAt!=0))return;
+        healthLoading=true;healthRefreshAt=android.os.SystemClock.elapsedRealtime();externalSummary.setText("Health Connect · refreshing…");
+        Context app=getContext().getApplicationContext();String day=RoutineStore.date();
+        new Thread(()->{String value;try{value=ExternalHealthSummary.describe(ExternalHealth.read(app,day,day));}catch(Exception e){value="Health Connect unavailable";}final String result=value;handler.post(()->{healthLoading=false;if(isAttachedToWindow())externalSummary.setText("External health · tap to refresh\n"+result);});}).start();
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable bg(int c,int r){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(r));return d;}
