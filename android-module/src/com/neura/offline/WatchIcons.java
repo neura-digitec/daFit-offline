@@ -33,6 +33,7 @@ public final class WatchIcons {
     private static boolean yes(Object o){return Boolean.TRUE.equals(o);}
     private static Object api()throws Exception{return get(Class.forName(VENDOR+"aD"),"getInstance");}
     private static Object connection(Object api)throws Exception{Field f=api.getClass().getDeclaredField("bleConnection");f.setAccessible(true);return f.get(api);}
+    private static String deviceKey()throws Exception{Object ek=get(Class.forName(VENDOR+"EK"),"getInstance");Field f=ek.getClass().getDeclaredField("bleDevice");f.setAccessible(true);Object d=f.get(ek);if(d==null)throw new IllegalStateException("No paired device");String address=(String)get(d,"getMacAddress");if(address==null||!address.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}"))throw new IllegalStateException("Cannot identify connected device");return "v09_icon:"+address.toUpperCase(Locale.ROOT)+":";}
     private static boolean connected()throws Exception{return yes(get(get(Class.forName(VENDOR+"EK"),"getInstance"),"isConnected"));}
     private static boolean idle()throws Exception{Class<?> cl=Class.forName(VENDOR+"Wd0");Method get=cl.getDeclaredMethod("getInstance");get.setAccessible(true);Object manager=get.invoke(null);Method m=cl.getDeclaredMethod("isSyncActive");m.setAccessible(true);return !yes(m.invoke(manager));}
     private static boolean support()throws Exception{return yes(get(Class.forName(PROVIDER),"isSupport"));}
@@ -61,7 +62,7 @@ public final class WatchIcons {
     private static final class Setup {
         final Activity activity;final Context c;Object service,live,callbackOwner,original,proxy;Field callbackField;Class<?> callbackClass,registerClass,iconClass,listenerClass;
         final Map<Integer,Object> registrations=new HashMap<>();final Set<Integer> vendorTypes=new HashSet<>();
-        int capacity,width,height,expectedIndex,kindIndex,stage,activeType,iconSize;String activeKind;Object icon;boolean finished;
+        int capacity,width,height,expectedIndex,kindIndex,stage,activeType,iconSize;String activeKind,deviceKey;Object icon;boolean finished;
         final Runnable timeout=()->finish("Watch did not confirm the icon operation. Standard reminders remain available.");
         Setup(Activity a){activity=a;c=a.getApplicationContext();}
         void start(){
@@ -69,7 +70,7 @@ public final class WatchIcons {
                 if(!connected())throw new IllegalStateException("Connect your watch first.");
                 if(!support())throw new IllegalStateException("This watch does not report support for custom notification icons.");
                 if(!idle())throw new IllegalStateException("Da Fit notification sync is busy. Try again later.");
-                service=api();live=connection(service);if(live==null)throw new IllegalStateException("No active BLE session.");
+                service=api();live=connection(service);deviceKey=deviceKey();if(live==null)throw new IllegalStateException("No active BLE session.");
                 Object cfg=get(Class.forName(PROVIDER),"getCustomMessageConfig");
                 if(cfg==null)throw new IllegalStateException("The watch has not provided its custom icon configuration.");
                 capacity=number(cfg,"getTotalCount");width=number(cfg,"getIconWidth");height=number(cfg,"getIconHeight");
@@ -98,7 +99,7 @@ public final class WatchIcons {
             }catch(Exception e){finish(e.getMessage()==null?"Custom icon setup unavailable":e.getMessage());}
         }
         void valid()throws Exception{
-            if(!connected()||connection(service)!=live||!idle()||callbackField.get(callbackOwner)!=proxy)throw new IllegalStateException("Watch connection or vendor notification setup changed.");
+            if(!connected()||connection(service)!=live||!deviceKey.equals(deviceKey())||!idle()||callbackField.get(callbackOwner)!=proxy)throw new IllegalStateException("Watch connection or vendor notification setup changed.");
         }
         void armTimeout(){MAIN.removeCallbacks(timeout);MAIN.postDelayed(timeout,45000);}
         void scan(int phase)throws Exception{valid();registrations.clear();expectedIndex=0;stage=phase;query(0);}
@@ -134,7 +135,10 @@ public final class WatchIcons {
                 if(name(activeKind).equals(get(entry.getValue(),"getName"))){
                     // A prior registration may have been made by a previous process.
                     // Never claim an unverified icon or create a duplicate entry.
-                    Integer known=confirmed.get(activeKind);if(known!=null&&!known.equals(entry.getKey()))confirmed.remove(activeKind);
+                    String saved=RoutineStore.prefs(c).getString(deviceKey+activeKind,"");
+                    String actual=entry.getKey()+":"+number(entry.getValue(),"getIconSlot")+":"+number(entry.getValue(),"getIconSize");
+                    if(saved.equals(actual)&&!vendorTypes.contains(entry.getKey())&&yes(get(entry.getValue(),"isEnabled")))confirmed.put(activeKind,entry.getKey());
+                    else confirmed.remove(activeKind);
                     next();return;
                 }
             }
@@ -164,7 +168,7 @@ public final class WatchIcons {
                 if(m.getName().equals("toString"))return "NeuraWatchIconTransfer";
                 if(m.getName().equals("hashCode"))return System.identityHashCode(p);
                 if(m.getName().equals("equals"))return p==args[0];
-                if(m.getName().equals("onTransCompleted"))MAIN.post(()->{if(finished||stage!=4)return;try{valid();confirmed.put(activeKind,activeType);status(c,"Transferred "+confirmed.size()+" category icons.");stage=5;MAIN.postDelayed(()->{try{if(!finished)scan(1);}catch(Exception e){finish("Setup stopped: "+e.getMessage());}},800);}catch(Exception e){finish("Setup interrupted.");}});
+                if(m.getName().equals("onTransCompleted"))MAIN.post(()->{if(finished||stage!=4)return;try{valid();confirmed.put(activeKind,activeType);RoutineStore.prefs(c).edit().putString(deviceKey+activeKind,activeType+":"+slot+":"+iconSize).apply();status(c,"Transferred "+confirmed.size()+" category icons.");stage=5;MAIN.postDelayed(()->{try{if(!finished)scan(1);}catch(Exception e){finish("Setup stopped: "+e.getMessage());}},800);}catch(Exception e){finish("Setup interrupted.");}});
                 if(m.getName().equals("onError"))MAIN.post(()->finish("Watch rejected the icon transfer; clean-text fallback retained."));
                 return null;
             });
